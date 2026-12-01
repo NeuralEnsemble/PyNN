@@ -65,11 +65,12 @@ Other modules:
     random
     space
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
-__version__ = '0.9.5'
-__all__ = ["common", "random", "nest", "neuron", "brian",
+__version__ = '0.14.0'
+__all__ = ["common", "random", "nest", "neuron", "brian2",
            "recording", "errors", "space", "descriptions",
-           "standardmodels", "parameters", "core", "serialization"]
+           "standardmodels", "parameters", "core", "morphology",
+           "serialization", "utility"]

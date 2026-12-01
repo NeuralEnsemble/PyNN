@@ -2,37 +2,28 @@
 Tests of the common implementation of the Projection class, using the
 pyNN.mock backend.
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
-try:
-    import unittest2 as unittest
-except ImportError:
-    import unittest
-import numpy
+import unittest
+import numpy as np
 import os
+import tempfile
 import sys
-from numpy.testing import assert_array_equal, assert_array_almost_equal
+from numpy.testing import assert_array_equal
 
-try:
-    from unittest.mock import Mock, patch
-except ImportError:
-    from mock import Mock, patch
-try:
-    basestring
-except NameError:
-    basestring = str
+from unittest.mock import Mock, patch
 from .mocks import MockRNG
 import pyNN.mock as sim
 
-from pyNN import random, errors, space
+from pyNN import random, errors, space, standardmodels
 from pyNN.parameters import Sequence
 
 
 def _sort_by_column(A, col):
-    A = numpy.array(A)
-    array_index = numpy.argsort(A[:, col], kind='mergesort')
+    A = np.array(A)
+    array_index = np.argsort(A[:, col], kind='mergesort')
     return A[array_index]
 
 
@@ -81,6 +72,17 @@ class ProjectionTest(unittest.TestCase):
                           self.p1, "foo", connector=self.all2all,
                           synapse_type=self.syn2)
 
+    def test_create_with_default_receptor_type(self, sim=sim):
+        prj = sim.Projection(self.p1, self.p3, connector=self.all2all,
+                             synapse_type=sim.StaticSynapse())
+        self.assertEqual(prj.receptor_type, "excitatory")
+        prj = sim.Projection(self.p1, self.p3, connector=self.all2all,
+                             synapse_type=sim.TsodyksMarkramSynapse(weight=0.5))
+        self.assertEqual(prj.receptor_type, "excitatory")
+        prj = sim.Projection(self.p1, self.p3, connector=self.all2all,
+                             synapse_type=sim.StaticSynapse(weight=lambda d: -0.1 * d))
+        self.assertEqual(prj.receptor_type, "inhibitory")
+
     def test_size_with_gather(self, sim=sim):
         prj = sim.Projection(self.p1, self.p2, connector=self.all2all, synapse_type=self.syn2)
         self.assertEqual(prj.size(gather=True), self.p1.size * self.p2.size)
@@ -91,7 +93,7 @@ class ProjectionTest(unittest.TestCase):
     #    prj = sim.Projection(self.p1, self.p2, connector=self.all2all, synapse_type=self.syn2)
     #    prj.set(weight=0.789)
     #    weights = prj.get("weight", format="array", gather=False)  # use gather False because we are faking the MPI
-    #    target = 0.789*numpy.ones((self.p1.size, self.p2.size))
+    #    target = 0.789*np.ones((self.p1.size, self.p2.size))
     #    assert_array_equal(weights, target)
 
     # def test_randomize_weights(self, sim=sim):
@@ -143,7 +145,7 @@ class ProjectionTest(unittest.TestCase):
         prj = sim.Projection(self.p1, self.p2, connector=self.all2all, synapse_type=self.syn2)
         weights = prj.get("weight", format="list")
         weights = _sort_by_column(weights, 1)[:5]
-        target = numpy.array(
+        target = np.array(
             [(0, 0, 0.007),
              (1, 0, 0.007),
              (2, 0, 0.007),
@@ -154,21 +156,21 @@ class ProjectionTest(unittest.TestCase):
     def test_get_weights_as_list_no_address(self, sim=sim):
         prj = sim.Projection(self.p1, self.p2, connector=self.all2all, synapse_type=self.syn2)
         weights = prj.get("weight", format="list", with_address=False)[:5]
-        target = 0.007 * numpy.ones((5,))
+        target = 0.007 * np.ones((5,))
         assert_array_equal(weights, target)
 
     def test_get_weights_as_array(self, sim=sim):
         prj = sim.Projection(self.p1, self.p2, connector=self.all2all, synapse_type=self.syn2)
         # use gather False because we are faking the MPI
         weights = prj.get("weight", format="array", gather=False)
-        target = 0.007 * numpy.ones((self.p1.size, self.p2.size))
+        target = 0.007 * np.ones((self.p1.size, self.p2.size))
         assert_array_equal(weights, target)
 
     def test_get_weights_as_array_with_multapses(self, sim=sim):
         C = sim.FixedNumberPreConnector(n=7, rng=MockRNG(delta=1))
         prj = sim.Projection(self.p2, self.p3, C, synapse_type=self.syn1)
         # because we use a fake RNG, it is always the last three presynaptic cells which receive the double connection
-        target = numpy.array([
+        target = np.array([
             [0.006, 0.006, 0.006, 0.006, 0.006],
             [0.012, 0.012, 0.012, 0.012, 0.012],
             [0.012, 0.012, 0.012, 0.012, 0.012],
@@ -181,7 +183,7 @@ class ProjectionTest(unittest.TestCase):
     def test_get_weights_as_array_with_multapses_min(self, sim=sim):
         C = sim.FixedNumberPreConnector(n=7, rng=MockRNG(delta=1))
         prj = sim.Projection(self.p2, self.p3, C, synapse_type=self.syn1)
-        target = numpy.array([
+        target = np.array([
             [0.006, 0.006, 0.006, 0.006, 0.006],
             [0.006, 0.006, 0.006, 0.006, 0.006],
             [0.006, 0.006, 0.006, 0.006, 0.006],
@@ -217,7 +219,7 @@ class ProjectionTest(unittest.TestCase):
                              synapse_type=depressing)
         U = prj.get("U", format="list")
         U = _sort_by_column(U, 1)[:5]
-        U_target = numpy.array(
+        U_target = np.array(
             [(0, 0, 0.5),
              (1, 0, 0.501),
              (2, 0, 0.502),
@@ -226,7 +228,7 @@ class ProjectionTest(unittest.TestCase):
         assert_array_equal(U, U_target)
         tau_rec = prj.get("tau_rec", format="list")
         tau_rec = _sort_by_column(tau_rec, 1)[:5]
-        tau_rec_target = numpy.array(
+        tau_rec_target = np.array(
             [(0, 0, 80),
              (1, 0, 81),
              (2, 0, 82),
@@ -243,13 +245,11 @@ class ProjectionTest(unittest.TestCase):
     #    prj.get.assert_called_with('delay', 'list')
 
     def test_save_connections_with_gather(self, sim=sim):
-        filename = "test.connections"
-        if os.path.exists(filename):
-            os.remove(filename)
-        prj = sim.Projection(self.p1, self.p2, connector=self.all2all, synapse_type=self.syn3)
-        prj.save('connections', filename, gather=True)
-        assert os.path.exists(filename)
-        os.remove(filename)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            filename = os.path.join(tmpdir, "test.connections")
+            prj = sim.Projection(self.p1, self.p2, connector=self.all2all, synapse_type=self.syn3)
+            prj.save('connections', filename, gather=True)
+            assert os.path.exists(filename)
 
     # def test_print_weights_as_list(self, sim=sim):
     #    filename = "test.weights"
@@ -271,7 +271,7 @@ class ProjectionTest(unittest.TestCase):
     #    p1 = sim.Population(7, sim.IF_cond_exp)
     #    p2 = sim.Population(7, sim.IF_cond_exp)
     #    prj = sim.Projection(p1, p2, connector=Mock())
-    #    prj.get = Mock(return_value=numpy.arange(5.0))
+    #    prj.get = Mock(return_value=np.arange(5.0))
     #    prj.printWeights(filename, format='array', gather=False)
     #    prj.get.assert_called_with('weight', format='array', gather=False)
     #    assert os.path.exists(filename)
@@ -280,12 +280,102 @@ class ProjectionTest(unittest.TestCase):
     def test_describe(self, sim=sim):
         prj = sim.Projection(self.p1, self.p2, connector=self.all2all,
                              synapse_type=self.syn2)
-        self.assertIsInstance(prj.describe(engine='string'), basestring)
+        self.assertIsInstance(prj.describe(engine='string'), str)
         self.assertIsInstance(prj.describe(template=None), dict)
 
     def test_weightHistogram(self, sim=sim):
         prj = sim.Projection(self.p1, self.p2, connector=self.all2all,
                              synapse_type=self.syn2)
         n, bins = prj.weightHistogram(min=0.0, max=0.05)
-        assert_array_equal(bins, numpy.linspace(0, 0.05, num=11))
-        assert_array_equal(n, numpy.array([0, prj.size(), 0, 0, 0, 0, 0, 0, 0, 0]))
+        assert_array_equal(bins, np.linspace(0, 0.05, num=11))
+        assert_array_equal(n, np.array([0, prj.size(), 0, 0, 0, 0, 0, 0, 0, 0]))
+
+
+class CheckTest(unittest.TestCase):
+
+    def setUp(self, sim=sim, **extra):
+        self.MIN_DELAY = 0.123
+        sim.setup(num_processes=2, rank=1, min_delay=self.MIN_DELAY, **extra)
+        self.p1 = sim.Population(7, sim.IF_cond_exp())
+        self.p2 = sim.Population(4, sim.IF_cond_exp())
+        self.p3 = sim.Population(5, sim.IF_curr_alpha())
+        self.projections = {
+            "cond": {},
+            "curr": {}
+        }
+        for psr, post in (("cond", self.p2), ("curr", self.p3)):
+            for rt in ("excitatory", "inhibitory"):
+                self.projections[psr][rt] = sim.Projection(
+                    self.p1, post, sim.AllToAllConnector(safe=True),
+                    sim.StaticSynapse(), receptor_type=rt
+                )
+
+    def test_check_weights_with_scalar(self, sim=sim):
+        # positive weight
+        for prj in [
+            self.projections["cond"]["excitatory"],
+            self.projections["curr"]["excitatory"],
+            self.projections["cond"]["inhibitory"],
+        ]:
+            standardmodels.check_weights(4.3, prj)
+        for prj in [
+            self.projections["curr"]["inhibitory"],
+        ]:
+            self.assertRaises(errors.ConnectionError, standardmodels.check_weights, 4.3, prj)
+
+        # negative weight
+        for prj in [
+            self.projections["cond"]["excitatory"],
+            self.projections["curr"]["excitatory"],
+            self.projections["cond"]["inhibitory"],
+        ]:
+            self.assertRaises(errors.ConnectionError, standardmodels.check_weights, -4.3, prj)
+        for prj in [
+            self.projections["curr"]["inhibitory"],
+        ]:
+            standardmodels.check_weights(-4.3, prj)
+
+    def test_check_weights_with_array(self, sim=sim):
+        # all positive weights
+        w = np.arange(10)
+        for prj in [
+            self.projections["cond"]["excitatory"],
+            self.projections["curr"]["excitatory"],
+            self.projections["cond"]["inhibitory"],
+        ]:
+            standardmodels.check_weights(w, prj)
+        for prj in [
+            self.projections["curr"]["inhibitory"],
+        ]:
+            self.assertRaises(errors.ConnectionError, standardmodels.check_weights, w, prj)
+        # all negative weights
+        w = np.arange(-10, 0)
+        for prj in [
+            self.projections["cond"]["excitatory"],
+            self.projections["curr"]["excitatory"],
+            self.projections["cond"]["inhibitory"],
+        ]:
+            self.assertRaises(errors.ConnectionError, standardmodels.check_weights, w, prj)
+        for prj in [
+            self.projections["curr"]["inhibitory"],
+        ]:
+            standardmodels.check_weights(w, prj)
+        # mixture of positive and negative weights
+        w = np.arange(-5, 5)
+        for prj in [
+            self.projections["cond"]["excitatory"],
+            self.projections["curr"]["excitatory"],
+            self.projections["cond"]["inhibitory"],
+            self.projections["curr"]["inhibitory"]
+        ]:
+            self.assertRaises(errors.ConnectionError, standardmodels.check_weights, w, prj)
+
+    def test_check_weights_with_invalid_value(self, sim=sim):
+        w = "butterflies"
+        for prj in [
+            self.projections["cond"]["excitatory"],
+            self.projections["curr"]["excitatory"],
+            self.projections["cond"]["inhibitory"],
+            self.projections["curr"]["inhibitory"]
+        ]:
+            self.assertRaises(errors.ConnectionError, standardmodels.check_weights, w, prj)

@@ -1,11 +1,10 @@
 """
 Export of PyNN scripts as NineML.
 
-:copyright: Copyright 2006-2013 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
-import numpy
 from pyNN import recording
 from . import simulator
 
@@ -19,7 +18,7 @@ class Recorder(recording.Recorder):
     def get(self, variables, gather=False, filter_ids=None, clear=False,
             annotations=None):
         pass
-    
+
     def write(self, variables, file=None, gather=False, filter_ids=None,
               clear=False, annotations=None):
         pass

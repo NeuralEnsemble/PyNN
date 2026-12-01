@@ -1,12 +1,14 @@
 """
 Assorted utility classes and functions.
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
+import os
+import subprocess
 import warnings
-import numpy
+import numpy as np
 
 
 def is_listlike(obj):
@@ -16,25 +18,10 @@ def is_listlike(obj):
 
     Maybe need to split into different functions, as don't always need length.
     """
-    return isinstance(obj, (list, numpy.ndarray, tuple, set))
-
-
-def iteritems(obj):
-    """Handle the disappearance of `dict.iteritems` in Python 3"""
-    try:
-        itr = obj.iteritems()  # Python 2
-    except AttributeError:
-        itr = obj.items()
-    return itr
-
-
-def itervalues(obj):
-    """Handle the disappearance of `dict.itervalues` in Python 3"""
-    try:
-        itr = obj.itervalues()  # Python 2
-    except AttributeError:
-        itr = obj.values()
-    return itr
+    return (
+        isinstance(obj, (list, tuple, set))
+        or (isinstance(obj, np.ndarray) and obj.ndim > 0)
+    )
 
 
 class deprecated(object):
@@ -71,6 +58,27 @@ def ezip(*args):
         yield items[0], items[1:]
 
 
+def find(command):
+    """Try to find an executable file."""
+    path = os.environ.get("PATH", "").split(os.pathsep)
+    cmd = ''
+    for dir_name in path:
+        abs_name = os.path.abspath(os.path.normpath(os.path.join(dir_name, command)))
+        if os.path.isfile(abs_name):
+            cmd = abs_name
+            break
+    return cmd
+
+
+def run_command(path, working_directory):
+    p = subprocess.Popen(path, shell=True, stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         universal_newlines=True,
+                         cwd=working_directory)
+    stdout, stderr = p.communicate()
+    return p.returncode, stdout.split("\n")
+
+
 class IndexBasedExpression(object):
     """
     Abstract base class for general expressions that use the cell indices and projection class to
@@ -90,4 +98,3 @@ class IndexBasedExpression(object):
 
     def __call__(self, i, j):
         raise NotImplementedError
-

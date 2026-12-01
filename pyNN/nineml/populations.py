@@ -1,16 +1,15 @@
 """
 Export of PyNN scripts as NineML.
 
-:copyright: Copyright 2006-2013 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
-import numpy
+import numpy as np
 import nineml.user as nineml
 
 from pyNN import common
 from pyNN.standardmodels import StandardCellType
-from pyNN.parameters import ParameterSpace, simplify
 from . import simulator
 from .recording import Recorder
 from .utility import build_parameter_set, catalog_url
@@ -19,7 +18,8 @@ from .utility import build_parameter_set, catalog_url
 class BasePopulation(object):
 
     def get_synaptic_response_components(self, synaptic_mechanism_name):
-        return [self.celltype.synaptic_receptor_component_to_nineml(synaptic_mechanism_name, self.label, (self.size,))]
+        return [self.celltype.synaptic_receptor_component_to_nineml(
+            synaptic_mechanism_name, self.label, (self.size,))]
 
     def _get_view(self, selector, label=None):
         return PopulationView(self, selector, label)
@@ -35,7 +35,8 @@ class Assembly(common.Assembly):
     def get_synaptic_response_components(self, synaptic_mechanism_name):
         components = set([])
         for p in self.populations:
-            components.add(p.celltype.synaptic_receptor_component_to_nineml(synaptic_mechanism_name, self.label))
+            components.add(p.celltype.synaptic_receptor_component_to_nineml(
+                synaptic_mechanism_name, self.label))
         return components
 
     def to_nineml(self):
@@ -59,11 +60,11 @@ class PopulationView(BasePopulation, common.PopulationView):
         else:
             ids = str(self.mask.tolist())
         selection = nineml.Selection(self.label,
-                        nineml.All(
-                            nineml.Eq("population[@name]", self.parent.label),
-                            nineml.In("population[@id]", ids)
-                        )
-                    )
+                                     nineml.All(
+                                         nineml.Eq("population[@name]", self.parent.label),
+                                         nineml.In("population[@id]", ids)
+                                     )
+                                     )
         return selection
 
 
@@ -76,14 +77,14 @@ class Population(BasePopulation, common.Population):
     def __init__(self, size, cellclass, cellparams=None, structure=None,
                  initial_values={}, label=None):
         common.Population.__init__(self, size, cellclass, cellparams, structure,
-                                   initial_values, label) 
+                                   initial_values, label)
         self._simulator.state.net.populations.append(self)
 
     def _create_cells(self):
-        id_range = numpy.arange(simulator.state.id_counter,
-                                simulator.state.id_counter + self.size)
-        self.all_cells = numpy.array([simulator.ID(id) for id in id_range],
-                                     dtype=simulator.ID)
+        id_range = np.arange(simulator.state.id_counter,
+                             simulator.state.id_counter + self.size)
+        self.all_cells = np.array([simulator.ID(id) for id in id_range],
+                                  dtype=simulator.ID)
 
         def is_local(id):
             return (id % simulator.state.num_processes) == simulator.state.mpi_rank
@@ -110,16 +111,17 @@ class Population(BasePopulation, common.Population):
     def to_nineml(self):
         if self.structure:
             structure = nineml.Structure(
-                                    name="structure for %s" % self.label,
-                                    definition=nineml.Definition("%s/networkstructures/%s.xml" % (catalog_url, self.structure.__class__.__name__),
-                                                                 "structure"),
-                                    parameters=build_parameter_set(self.structure.get_parameters())
-                                    )
+                name="structure for %s" % self.label,
+                definition=nineml.Definition(
+                    f"{catalog_url}/networkstructures/{self.structure.__class__.__name__}.xml",
+                    "structure"),
+                parameters=build_parameter_set(self.structure.get_parameters())
+            )
         else:
             structure = None
         population = nineml.Population(
-                                name=self.label,
-                                number=len(self),
-                                prototype=self.celltype.to_nineml(self.label, (self.size,))[0],
-                                positions=nineml.PositionList(structure=structure))
+            name=self.label,
+            number=len(self),
+            prototype=self.celltype.to_nineml(self.label, (self.size,))[0],
+            positions=nineml.PositionList(structure=structure))
         return population

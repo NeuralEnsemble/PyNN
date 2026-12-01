@@ -7,7 +7,7 @@ Usage: nrn_artificial_cell.py
 
 """
 
-import numpy
+import numpy as np
 from pyNN.utility import get_simulator, init_logging, normalized_filename
 from pyNN.parameters import Sequence
 from pyNN.random import RandomDistribution as rnd
@@ -36,11 +36,11 @@ cells = sim.Population(n, sim.IntFire1(**cell_params),
                        label="cells")
 
 number = int(2 * simtime * input_rate / 1000.0)
-numpy.random.seed(26278342)
+np.random.seed(26278342)
 
 
 def generate_spike_times(i):
-    gen = lambda: Sequence(numpy.add.accumulate(numpy.random.exponential(1000.0 / input_rate, size=number)))
+    gen = lambda: Sequence(np.add.accumulate(np.random.exponential(1000.0 / input_rate, size=number)))
     if hasattr(i, "__len__"):
         return [gen() for j in i]
     else:
@@ -61,7 +61,7 @@ input_conns = sim.Projection(spike_source, cells, sim.FixedProbabilityConnector(
 
 sim.run(simtime)
 
-filename = normalized_filename("Results", "small_network", "pkl",
+filename = normalized_filename("Results", "nrn_artificial_cell", "pkl",
                                "neuron", sim.num_processes())
 cells.write_data(filename, annotations={'script_name': __file__})
 
@@ -74,7 +74,7 @@ if plot_figure:
     data = cells.get_data().segments[0]
     m = data.filter(name="m")[0]
     Figure(
-        Panel(m, ylabel="Membrane potential (dimensionless)", yticks=True, ylim=(0,1)),
+        Panel(m, ylabel="Membrane potential (dimensionless)", yticks=True, ylim=(0, 1)),
         Panel(data.spiketrains, xlabel="Time (ms)", xticks=True),
         annotations="Simulated with NEURON"
     ).save(figure_filename)

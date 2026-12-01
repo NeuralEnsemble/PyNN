@@ -28,12 +28,12 @@ from neo.io import get_io
 
 def plot_signal(panel, signal, index, colour='b', linewidth='1', label='', fake_aps=False,
                 hide_axis_labels=False):
-    label = "%s (Neuron %d)" % (label, signal.channel_index.index[index])
+    label = "%s (Neuron %d)" % (label, signal.array_annotations["channel_index"][index])
     if fake_aps:  # add fake APs for plotting
         v_thresh = fake_aps
         spike_indices = signal >= v_thresh - 0.05 * mV
         signal[spike_indices] = 0.0 * mV
-    panel.plot(signal.times, signal[:, index], colour, linewidth=linewidth, label=label)
+    panel.plot(signal.times, signal.magnitude[:, index], colour, linewidth=linewidth, label=label)
     #plt.setp(plt.gca().get_xticklabels(), visible=False)
     if not hide_axis_labels:
         panel.set_xlabel("time (%s)" % signal.times.units._dimensionality.string)
@@ -42,22 +42,28 @@ def plot_signal(panel, signal, index, colour='b', linewidth='1', label='', fake_
 
 def plot_hist(panel, hist, bins, width, xlabel=None, ylabel=None,
               label=None, xticks=None, xticklabels=None, xmin=None, ymax=None):
-    if xlabel: panel.set_xlabel(xlabel)
-    if ylabel: panel.set_ylabel(ylabel)
+    if xlabel:
+        panel.set_xlabel(xlabel)
+    if ylabel:
+        panel.set_ylabel(ylabel)
     for t, n in zip(bins[:-1], hist):
-        panel.bar(t, n, width=width, color=None)
-    if xmin: panel.set_xlim(xmin=xmin)
-    if ymax: panel.set_ylim(ymax=ymax)
-    if xticks is not None: panel.set_xticks(xticks)
-    if xticklabels: panel.set_xticklabels(xticklabels)
+        panel.bar(t, n, width=width, color='b')
+    if xmin:
+        panel.set_xlim(xmin=xmin)
+    if ymax:
+        panel.set_ylim(ymax=ymax)
+    if xticks is not None:
+        panel.set_xticks(xticks)
+    if xticklabels:
+        panel.set_xticklabels(xticklabels)
     panel.text(0.8, 0.8, label, transform=panel.transAxes)
 
 
 def plot_vm_traces(panel, segment, label, hide_axis_labels=False):
     for array in segment.analogsignals:
-        sorted_channels = sorted(array.channel_index.index)
+        sorted_channels = sorted(array.array_annotations["channel_index"])
         for j in range(2):
-            i = array.channel_index.index.tolist().index(j)
+            i = array.array_annotations["channel_index"].tolist().index(j)
             print("plotting '%s' for %s" % (array.name, label))
             col = 'rbgmck'[j % 6]
             plot_signal(panel, array, i, colour=col, linewidth=1, label=label,
@@ -67,9 +73,8 @@ def plot_vm_traces(panel, segment, label, hide_axis_labels=False):
 
 def plot_spiketrains(panel, segment, label, hide_axis_labels=False):
     print("plotting spikes for %s" % label)
-    for spiketrain in segment.spiketrains:
-        y = np.ones_like(spiketrain) * spiketrain.annotations['source_id']
-        panel.plot(spiketrain, y, '.', markersize=0.2)
+    channel_ids, spike_times = segment.spiketrains.multiplexed
+    panel.plot(channel_ids, spike_times, '.', markersize=0.2)
     if not hide_axis_labels:
         panel.set_ylabel(segment.name)
     #plt.setp(plt.gca().get_xticklabels(), visible=False)
@@ -88,9 +93,9 @@ def plot_isi_hist(panel, segment, label, hide_axis_labels=False):
         xlabel = None
         ylabel = None
     plot_hist(panel, isihist, bins_log, bin_width, label=label,
-        xlabel=xlabel, xticks=np.log([10, 100, 1000]),
-        xticklabels=['10', '100', '1000'], xmin=np.log(2),
-        ylabel=ylabel)
+              xlabel=xlabel, xticks=np.log([10, 100, 1000]),
+              xticklabels=['10', '100', '1000'], xmin=np.log(2),
+              ylabel=ylabel)
 
 
 def plot_cvisi_hist(panel, segment, label, hide_axis_labels=False):
@@ -124,7 +129,7 @@ def sort_by_annotation(name, objects):
 def plot(datafiles, output_file, sort_by='simulator', annotation=None):
     blocks = [get_io(datafile).read_block() for datafile in datafiles]
     # note: Neo needs a pretty printer that is not tied to IPython
-    #for block in blocks:
+    # for block in blocks:
     #    print(block.describe())
     script_name = blocks[0].annotations['script_name']
     for block in blocks[1:]:
@@ -151,12 +156,14 @@ def plot(datafiles, output_file, sort_by='simulator', annotation=None):
             for name in ("exc", "inh"):
                 if name in block.name.lower():
                     segments[name] = block.segments[0]
-                    
+
         # Plot membrane potential traces
-        plot_vm_traces(plt.subplot(gs[0, 2 * k:2 * k + 2]), segments['exc'], label, hide_axis_labels)
+        plot_vm_traces(plt.subplot(gs[0, 2 * k:2 * k + 2]),
+                       segments['exc'], label, hide_axis_labels)
 
         # Plot spike rasters
-        plot_spiketrains(plt.subplot(gs[1, 2 * k:2 * k + 2]), segments['exc'], label, hide_axis_labels)
+        plot_spiketrains(plt.subplot(gs[1, 2 * k:2 * k + 2]),
+                         segments['exc'], label, hide_axis_labels)
 
         # Inter-spike-interval histograms
         # Histograms of coefficients of variation of ISI
@@ -182,6 +189,6 @@ def main():
     plot(args.datafiles, output_file=args.output_file,
          sort_by=args.sort, annotation=args.annotation)
 
-    
+
 if __name__ == "__main__":
     main()

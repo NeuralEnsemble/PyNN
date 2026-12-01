@@ -1,7 +1,7 @@
 """
 Export of PyNN scripts as NineML.
 
-:copyright: Copyright 2006-2013 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
@@ -43,5 +43,6 @@ class State(common.control.BaseState):
         self.t = 0
         self.t_start = 0
         self.segment_counter += 1
+
 
 state = State()

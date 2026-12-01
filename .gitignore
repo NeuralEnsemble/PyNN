@@ -15,12 +15,14 @@
 *.tmp*
 *.swp
 .idea
+.vscode
 
 # Compiled source
 *.py[ocd]
 x86_64
 i386
 i686
+arm64
 _build
 
 # Python files
@@ -76,12 +78,35 @@ examples/*.svg
 /examples/Potjans2014/clean.sh
 /test/benchmarks/*.h5
 
+# Test environment (Makefile targets)
+.local-nest*/
+.nest-src/
+.nest-build/
+.arbor-src/
+.arbor-build/
+.condaenv-*/
+
 # Other
 *.btr
 *.log
 tmp
 /pynnpg.sh
 /cleanpynn.sh
-
-.eggs/
+doc/logos
+docker_*.eggs/
 /test/system/tmp_serialization_test
+
+# Test coverage output
+coverage.lcov
+coverage.xml
+
+# Compiled shared libraries (NEURON, Arbor, NESTML)
+*.so
+pyNN/neuron/nmodl/*/
+
+# Simulation output and NESTML compilation targets
+**/Results/
+**/target/
+
+# Scratch directories
+tmp_*/

@@ -8,7 +8,7 @@ This module contains:
     is intended to be reused)
   * function factories for generating backend-specific API functions.
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
@@ -21,21 +21,23 @@ assert 'simulator' not in locals()
 
 class BaseState(object):
     """Base class for simulator _State classes."""
-    
+
     def __init__(self):
         """Initialize the simulator."""
         self.running = False
         self.t_start = 0
-        self.write_on_end = []  # a list of (population, variable, filename) combinations that should be written to file on end()
+        # a list of (population, variable, filename) combinations
+        # that should be written to file on end()
+        self.write_on_end = []
         self.recorders = set([])
 
 
 def setup(timestep=DEFAULT_TIMESTEP, min_delay=DEFAULT_MIN_DELAY,
-           **extra_params):
+          **extra_params):
     """
     Initialises/reinitialises the simulator. Any existing network structure is
     destroyed.
-    
+
     `timestep`, `min_delay` and `max_delay` should all be in milliseconds.
 
     `extra_params` contains any keyword arguments that are required by a given
@@ -50,7 +52,8 @@ def setup(timestep=DEFAULT_TIMESTEP, min_delay=DEFAULT_MIN_DELAY,
         if max_delay != 'auto' and min_delay > max_delay:
             raise Exception("min_delay has to be less than or equal to max_delay.")
         if min_delay < timestep:
-            raise Exception("min_delay (%g) must be greater than timestep (%g)" % (min_delay, timestep))
+            raise Exception("min_delay (%g) must be greater than timestep (%g)" %
+                            (min_delay, timestep))
 
 
 def end(compatible_output=True):
@@ -62,7 +65,7 @@ def build_run(simulator):
     def run_until(time_point, callbacks=None):
         """
         Advance the simulation until `time_point` (in ms).
-        
+
         `callbacks` is an optional list of callables, each of which should
         accept the current time as an argument, and return the next time it
         wishes to be called.
@@ -85,10 +88,18 @@ def build_run(simulator):
                         abs(next - callback_events[-1][0]) < simulator.state.dt:
                     active_callbacks.append(callback_events.pop()[1])
 
-                next = min(next, time_point)
+                # Advance by at least one time step, so that a callback asking for less
+                # than a time step ahead cannot stall the loop, and not beyond time_point.
+                next = min(max(next, simulator.state.t + simulator.state.dt), time_point)
+                t_before = simulator.state.t
                 simulator.state.run_until(next)
+                if simulator.state.t <= t_before:
+                    # Some simulators (e.g. NEURON) stop at the last time step before
+                    # their target, so when time_point is off the time grid and less
+                    # than one step ahead, the simulation cannot advance any further.
+                    break
                 callback_events.extend((callback(simulator.state.t), callback)
-                        for callback in active_callbacks)
+                                       for callback in active_callbacks)
         else:
             simulator.state.run_until(time_point)
         return simulator.state.t
@@ -96,7 +107,7 @@ def build_run(simulator):
     def run(simtime, callbacks=None):
         """
         Advance the simulation by `simtime` ms.
-        
+
         `callbacks` is an optional list of callables, each of which should
         accept the current time as an argument, and return the next time it
         wishes to be called.
@@ -116,7 +127,7 @@ def build_reset(simulator):
     def reset(annotations={}):
         """
         Reset the time to zero, neuron membrane potentials and synaptic weights to
-        their initial values, and begin a new Segment for recorded data. 
+        their initial values, and begin a new Segment for recorded data.
         The network structure is not changed, nor are neuron/synapse parameters,
         nor the specification of which neurons to record from.
         """

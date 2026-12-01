@@ -36,20 +36,21 @@ import csv
 from warnings import warn
 import json
 import logging
-try:
-    basestring
-except NameError:  # Python 3
-    basestring = str
 
-import h5py
+try:
+    import h5py
+    HAVE_H5PY = True
+except ImportError:
+    HAVE_H5PY = False
 import numpy as np
-from pyNN.network import Network
-from pyNN.parameters import Sequence
+
+from ..network import Network
+from ..parameters import Sequence
 
 
 # Note: The SonataIO class will be moved to Neo once fully implemented
 
-#from neo.io import SonataIO
+# from neo.io import SonataIO
 import neo
 from neo.io.baseio import BaseIO
 
@@ -69,6 +70,8 @@ class SonataIO(BaseIO):
                  spikes_sort_order=None,
                  report_config=None,
                  node_sets=None):
+        if not HAVE_H5PY:
+            raise Exception("You need to install h5py to use SonataIO")
         self.base_dir = base_dir
         self.spike_file = spikes_file
         self.spikes_sort_order = spikes_sort_order
@@ -88,14 +91,14 @@ class SonataIO(BaseIO):
         segment = neo.Segment(file_origin=file_path)
         spikes_file = h5py.File(file_path, 'r')
         for gid in np.unique(spikes_file['spikes']['gids']):
-            index = spikes_file['spikes']['gids'].value == gid
+            index = spikes_file['spikes']['gids'][()] == gid
             spike_times = spikes_file['spikes']['timestamps'][index]
             segment.spiketrains.append(
                 neo.SpikeTrain(spike_times,
-                               t_stop = spike_times.max() + 1.0,
+                               t_stop=spike_times.max() + 1.0,
                                t_start=0.0,
                                units='ms',
-                               source_id=gid)
+                               channel_id=gid)
             )
         block.segments.append(segment)
         return [block]
@@ -114,7 +117,6 @@ class SonataIO(BaseIO):
         for block in blocks:
             for segment in block.segments:
                 spike_trains.extend(segment.spiketrains)
-        n_spikes = sum(st.size for st in spike_trains)
 
         spikes_group = spikes_file.create_group("spikes")
         all_spike_times = np.hstack(st.rescale('ms').magnitude
@@ -155,14 +157,18 @@ class SonataIO(BaseIO):
                         mapping_group.create_dataset("node_ids", data=node_ids)
                         # "gids" not in the spec, but expected by some bmtk utils
                         mapping_group.create_dataset("gids", data=node_ids)
-                        #mapping_group.create_dataset("index_pointers", data=np.zeros((n,)))
-                        mapping_group.create_dataset("index_pointer", data=np.arange(0, n+1))  # ??spec unclear
+                        # mapping_group.create_dataset("index_pointers", data=np.zeros((n,)))
+                        mapping_group.create_dataset(
+                            "index_pointer", data=np.arange(0, n+1))  # ??spec unclear
                         mapping_group.create_dataset("element_ids", data=np.zeros((n,)))
                         mapping_group.create_dataset("element_pos", data=np.zeros((n,)))
-                        time_ds = mapping_group.create_dataset("time",
-                                                               data=(float(signal[0].t_start.rescale('ms')),
-                                                                     float(signal[0].t_stop.rescale('ms')),
-                                                                     float(signal[0].sampling_period.rescale('ms'))))
+                        time_ds = mapping_group.create_dataset(
+                            "time",
+                            data=(
+                                float(signal[0].t_start.rescale('ms')),
+                                float(signal[0].t_stop.rescale('ms')),
+                                float(signal[0].sampling_period.rescale('ms'))
+                            ))
                         time_ds.attrs["units"] = "ms"
                         logger.info("Wrote block {} to {}".format(block.name, file_path))
             signal_file.close()
@@ -172,6 +178,7 @@ MAGIC = 0x0a7a
 logger = logging.getLogger("pyNN.serialization.sonata")
 
 # ----- utility functions, not intended for use outside this module ----------
+
 
 def asciify(label):
     """To be safe, we will use only ascii for strings inside HDF5"""
@@ -188,6 +195,12 @@ def cast(value):
         except ValueError:
             pass
     return value
+
+
+def to_string(s):
+    if isinstance(s, bytes):
+        s = s.decode('utf-8')
+    return s
 
 
 def read_types_file(file_path, node_or_edge):
@@ -255,7 +268,8 @@ def condense(value, types_array):
                 new_value[types_array == node_type_id] = val
             return new_value
     else:
-        raise TypeError("Unexpected type. Expected Numpy array or dict, got {}".format(type(value)))
+        raise TypeError(
+            "Unexpected type. Expected Numpy array or dict, got {}".format(type(value)))
 
 
 def load_config(config_file):
@@ -284,7 +298,7 @@ def load_config(config_file):
         elif isinstance(obj, list):
             return [traverse(elem) for elem in obj]
         else:
-            if isinstance(obj, basestring) and obj.startswith('$'):
+            if isinstance(obj, str) and obj.startswith('$'):
                 return Template(obj).substitute(**substitutions)
             else:
                 return obj
@@ -317,6 +331,8 @@ def export_to_sonata(network, output_path, target="PyNN", overwrite=False):
     as an implicit Assembly with a single member, at the cost of losing some information about
     the PyNN network structure. This approach could be improved in future.
     """
+    if not HAVE_H5PY:
+        raise Exception("You need to install h5py to use SONATA")
 
     # --- define directory layout ---
     config = {
@@ -336,7 +352,7 @@ def export_to_sonata(network, output_path, target="PyNN", overwrite=False):
         },
         "networks": {
             "nodes": [],
-            "edges":[]
+            "edges": []
         }
     }
 
@@ -376,8 +392,10 @@ def export_to_sonata(network, output_path, target="PyNN", overwrite=False):
             "nodes_file": "$NETWORK_DIR/nodes_{}.h5".format(population.label),
             "node_types_file": "$NETWORK_DIR/node_types_{}.csv".format(population.label)
         })
-        node_type_path = Template(config["networks"]["nodes"][i]["node_types_file"]).substitute(NETWORK_DIR=network_dir)
-        nodes_path = Template(config["networks"]["nodes"][i]["nodes_file"]).substitute(NETWORK_DIR=network_dir)
+        node_type_path = Template(config["networks"]["nodes"][i]
+                                  ["node_types_file"]).substitute(NETWORK_DIR=network_dir)
+        nodes_path = Template(config["networks"]["nodes"][i]
+                              ["nodes_file"]).substitute(NETWORK_DIR=network_dir)
 
         n = population.size
         population_label = asciify(population.label)
@@ -386,44 +404,54 @@ def export_to_sonata(network, output_path, target="PyNN", overwrite=False):
         node_type_info = {
             "node_type_id": i,
         }
-        if target.lower() == "neuron":
-            node_type_info["model_type"] = "single_compartment"
-        elif target.lower() in ("pynn", "nest"):
-            node_type_info["model_type"] = "point_neuron"
-            node_type_info["model_template"] = "{}:{}".format(target.lower(),
-                                                              population.celltype.__class__.__name__)
+        if "SpikeSource" in population.celltype.__class__.__name__:
+            node_type_info["model_type"] = "virtual"
         else:
-            raise NotImplementedError
-        group_label = 0  #"default"
+            if target.lower() == "neuron":
+                node_type_info["model_type"] = "single_compartment"
+            elif target.lower() in ("pynn", "nest"):
+                node_type_info["model_type"] = "point_neuron"
+                node_type_info["model_template"] = (
+                    f"{target.lower()}:{population.celltype.__class__.__name__}"
+                )
+            else:
+                raise NotImplementedError
+        group_label = 0  # "default"
         # todo: add "population" column
 
         # write HDF5 file
         nodes_file = h5py.File(nodes_path, 'w')
-        nodes_file.attrs["version"] = (0, 1)  # ??? unclear what is the required format or the current version!
+        # ??? unclear what is the required format or the current version!
+        nodes_file.attrs["version"] = (0, 1)
         nodes_file.attrs["magic"] = MAGIC  # needs to be uint32
         root = nodes_file.create_group("nodes")  # todo: add attribute with network name
-        default = root.create_group(population_label)  # we use a single node group for the full Population
+        # we use a single node group for the full Population
+        default = root.create_group(population_label)
         # todo: check and fix the dtypes in the following
         default.create_dataset("node_id", data=population.all_cells.astype('i4'), dtype='i4')
         default.create_dataset("node_type_id", data=i * np.ones((n,)), dtype='i2')
-        default.create_dataset("node_group_id", data=np.array([group_label] * n), dtype='i2')  # todo: calculate the max label size
-                                                                          # required data type not specified. Optional?
+        default.create_dataset("node_group_id", data=np.array(
+            [group_label] * n), dtype='i2')  # todo: calculate the max label size
+        # required data type not specified. Optional?
         default.create_dataset("node_group_index", data=np.arange(n, dtype=int), dtype='i2')
 
         # parameters
         node_group = default.create_group(str(group_label))
         node_params_group = node_group.create_group("dynamics_params")
         for parameter_name in population.celltype.default_parameters:
-            # we could make a single get call to get all params at once, at the expense
-            # of higher memory usage. To profile...
-            values = population.get(parameter_name, gather=True, simplify=True)
-            if isinstance(values, np.ndarray):
-                # array, put into the HDF5 file and put 'NONE' in the CSV file
-                node_params_group.create_dataset(parameter_name, data=values)
-                node_type_info[parameter_name] = "NONE"
+            if parameter_name == "spike_times":
+                warn("spike times should be added manually to simulation_config")
             else:
-                # scalar, put into the CSV file
-                node_type_info[parameter_name] = values
+                # we could make a single get call to get all params at once, at the expense
+                # of higher memory usage. To profile...
+                values = population.get(parameter_name, gather=True, simplify=True)
+                if isinstance(values, np.ndarray):
+                    # array, put into the HDF5 file and put 'NONE' in the CSV file
+                    node_params_group.create_dataset(parameter_name, data=values)
+                    node_type_info[parameter_name] = "NONE"
+                else:
+                    # scalar, put into the CSV file
+                    node_type_info[parameter_name] = values
 
         # positions in space
         x, y, z = population.positions
@@ -437,7 +465,8 @@ def export_to_sonata(network, output_path, target="PyNN", overwrite=False):
         nodes_file.close()
 
         # now write csv file
-        field_names = sorted(set.union(*(set(row) for row in csv_rows)))  # todo: `node_type_id` must be first
+        field_names = sorted(set.union(*(set(row) for row in csv_rows))
+                             )  # todo: `node_type_id` must be first
         with open(node_type_path, 'w') as csv_file:
             csv_writer = csv.DictWriter(csv_file,
                                         fieldnames=field_names,
@@ -457,11 +486,13 @@ def export_to_sonata(network, output_path, target="PyNN", overwrite=False):
     for i, projection in enumerate(network.projections):
         projection_label = asciify(projection.label)
         config["networks"]["edges"].append({
-            "edges_file": "$NETWORK_DIR/edges_{}.h5".format(projection_label.decode('utf-8')),
-            "edge_types_file": "$NETWORK_DIR/edge_types_{}.csv".format(projection_label.decode('utf-8'))
+            "edges_file": "$NETWORK_DIR/edges_{}.h5".format(projection_label),
+            "edge_types_file": "$NETWORK_DIR/edge_types_{}.csv".format(projection_label)
         })
-        edge_type_path = Template(config["networks"]["edges"][i]["edge_types_file"]).substitute(NETWORK_DIR=network_dir)
-        edges_path = Template(config["networks"]["edges"][i]["edges_file"]).substitute(NETWORK_DIR=network_dir)
+        edge_type_path = Template(config["networks"]["edges"][i]
+                                  ["edge_types_file"]).substitute(NETWORK_DIR=network_dir)
+        edges_path = Template(config["networks"]["edges"][i]
+                              ["edges_file"]).substitute(NETWORK_DIR=network_dir)
 
         n = projection.size()
         csv_rows = []
@@ -488,11 +519,16 @@ def export_to_sonata(network, output_path, target="PyNN", overwrite=False):
         default_edge_pop = root.create_group(projection_label)
         default_edge_pop.create_dataset("source_node_id", data=source_gids, dtype='i4')
         default_edge_pop.create_dataset("target_node_id", data=target_gids, dtype='i4')
-        default_edge_pop["source_node_id"].attrs["node_population"] = asciify(projection.pre.label)  # todo: handle PopualtionViews
-        default_edge_pop["target_node_id"].attrs["node_population"] = asciify(projection.post.label)
+        default_edge_pop["source_node_id"].attrs["node_population"] = asciify(
+            projection.pre.label)  # todo: handle PopualtionViews
+        default_edge_pop["target_node_id"].attrs["node_population"] = asciify(
+            projection.post.label)
         default_edge_pop.create_dataset("edge_type_id", data=i * np.ones((n,)), dtype='i2')
-        default_edge_pop.create_dataset("edge_group_id", data=np.array([group_label] * n), dtype='i2') #S32')  # todo: calculate the max label size
-        default_edge_pop.create_dataset("edge_group_index", data=np.arange(n, dtype=int), dtype='i2')
+        # S32')  # todo: calculate the max label size
+        default_edge_pop.create_dataset(
+            "edge_group_id", data=np.array([group_label] * n), dtype='i2')
+        default_edge_pop.create_dataset(
+            "edge_group_index", data=np.arange(n, dtype=int), dtype='i2')
 
         edge_group = default_edge_pop.create_group(str(group_label))
         edge_params = edge_group.create_group("dynamics_params")
@@ -536,14 +572,18 @@ def import_from_sonata(config_file, sim):
     We map a SONATA population to a PyNN Assembly, since both allow heterogeneous cell types.
     We map a SONATA node group to a PyNN Population, since both have homogeneous parameter
     namespaces.
-    SONATA node types are used to give different parameters to different subsets of nodes in a group.
+    SONATA node types are used to give different parameters to different subsets of nodes
+    in a group.
     This can be handled in PyNN by indexing and, equivalently, by defining PopulationViews.
     We map a SONATA edge group to a PyNN Projection, i.e. a SONATA edge population may
     result in multiple PyNN Projections.
     """
+    if not HAVE_H5PY:
+        raise Exception("You need to install h5py to use SONATA")
+
     config = load_config(config_file)
 
-    if config.get("target_simulator", None) not in  ("PyNN", "NEST"):
+    if config.get("target_simulator", None) not in ("PyNN", "NEST"):
         warn("`target_simulator` is not set to 'PyNN' or 'NEST'. Proceeding with caution...")
 
     sonata_node_populations = []
@@ -576,7 +616,7 @@ def import_from_sonata(config_file, sim):
 
             # Open edges file, check it is valid
             edges_file = h5py.File(edges_config["edges_file"], 'r')
-            version = edges_file.attrs.get("version", None)
+            version = edges_file.attrs.get("version", None)  # noqa: F841
             magic = edges_file.attrs.get("magic", None)
             if magic is not None and magic != MAGIC:
                 # for now we assume that not all SONATA files will have the magic attribute set
@@ -639,12 +679,13 @@ class NodePopulation(object):
         obj.node_groups = []
         obj.node_ids = h5_data['node_id']
 
-        for ng_label in np.unique(h5_data['node_group_id'].value):
-            mask = h5_data['node_group_id'].value == ng_label
+        node_group_ids = h5_data['node_group_id'][()]
+        for ng_label in np.unique(node_group_ids):
+            mask = node_group_ids == ng_label
             logger.info("NODE GROUP {}, size {}".format(ng_label, mask.sum()))
 
             node_type_array = h5_data['node_type_id'][mask]
-            node_group_index = h5_data['node_group_index'][mask]
+            node_group_index = h5_data['node_group_index'][mask].tolist()
             obj.node_groups.append(
                 NodeGroup.from_data(ng_label,
                                     node_type_array,
@@ -665,7 +706,7 @@ class NodePopulation(object):
         The Assembly will contain one Population for each NodeGroup.
         """
         assembly = sim.Assembly(label=self.name)
-        assembly.annotations["first_sonata_id"] = self.node_ids.value.min()
+        assembly.annotations["first_sonata_id"] = self.node_ids[()].min()
         for node_group in self.node_groups:
             pop = node_group.to_population(sim)
             assembly += pop
@@ -694,7 +735,7 @@ class NodeGroup(object):
         node_types_array : NumPy array
             Subset of the data from "/nodes/<population_name>/node_type_id"
             that applies to this group.
-        index : NumPy array
+        index : list
             Subset of the data from "/nodes/<population_name>/node_group_index"
             that applies to this group.
         h5_data : HDF5 Group
@@ -733,7 +774,7 @@ class NodeGroup(object):
             dynamics_params_group = h5_data['dynamics_params']
             # not sure the next bit is using `index` correctly
             for key in dynamics_params_group.keys():
-                parameters[key] = dynamics_params_group[key].value[index]
+                parameters[key] = dynamics_params_group[key][index]
 
         obj.parameters = parameters
         obj.config = config
@@ -766,8 +807,10 @@ class NodeGroup(object):
         cell_type = cell_types.pop()
         prefix, cell_type_name = cell_type.split(":")
         if prefix.lower() not in ("pynn", "nrn", "nest"):
-            raise NotImplementedError("Only PyNN, NEST and NEURON-native networks currently supported, not: %s (from %s)."% \
-                            (prefix, self.parameters["model_template"][node_type_id]))
+            raise NotImplementedError(
+                f"Only PyNN, NEST and NEURON-native networks currently supported, not: {prefix}"
+                f" (from {self.parameters['model_template'][node_type_id]})"
+            )
         if prefix.lower() == "nest":
             cell_type_cls = sim.native_cell_type(cell_type_name)
             if cell_type_name == "spike_generator":
@@ -828,18 +871,18 @@ class EdgePopulation(object):
 
         obj = cls()
         obj.name = name
-        obj.source_node_ids = h5_data["source_node_id"].value
-        obj.source_node_population = h5_data["source_node_id"].attrs["node_population"].decode('utf-8')
-        obj.target_node_ids = h5_data["target_node_id"].value
-        obj.target_node_population = h5_data["target_node_id"].attrs["node_population"].decode('utf-8')
+        obj.source_node_ids = h5_data["source_node_id"][()]
+        obj.source_node_population = to_string(h5_data["source_node_id"].attrs["node_population"])
+        obj.target_node_ids = h5_data["target_node_id"][()]
+        obj.target_node_population = to_string(h5_data["target_node_id"].attrs["node_population"])
 
         obj.edge_groups = []
-        for eg_label in np.unique(h5_data['edge_group_id'].value):
-            mask = h5_data['edge_group_id'].value == eg_label
+        for eg_label in np.unique(h5_data['edge_group_id'][()]):
+            mask = h5_data['edge_group_id'][()] == eg_label
             logger.info("EDGE GROUP {}, size {}".format(eg_label, mask.sum()))
 
             edge_type_array = h5_data['edge_type_id'][mask]
-            edge_group_index = h5_data['edge_group_index'][mask]
+            edge_group_index = h5_data['edge_group_index'][mask].tolist()
             source_ids = obj.source_node_ids[mask]
             target_ids = obj.target_node_ids[mask]
             # note: it may be more efficient in an MPI context
@@ -855,7 +898,6 @@ class EdgePopulation(object):
                                     edge_types_map,
                                     config)
             )
-
 
         return obj
 
@@ -889,7 +931,7 @@ class EdgeGroup(object):
         node_types_array : NumPy array
             Subset of the data from "/edges/<population_name>/edge_type_id"
             that applies to this group.
-        index : NumPy array
+        index : list
             Subset of the data from "/edges/<population_name>/edge_group_index"
             that applies to this group.
         h5_data : HDF5 Group
@@ -930,11 +972,11 @@ class EdgeGroup(object):
             dynamics_params_group = h5_data['dynamics_params']
             # not sure the next bit is using `index` correctly
             for key in dynamics_params_group.keys():
-                parameters[key] = dynamics_params_group[key].value[index]
+                parameters[key] = dynamics_params_group[key][index]
         if 'nsyns' in h5_data:
-            parameters['nsyns'] = h5_data['nsyns'].value[index]
+            parameters['nsyns'] = h5_data['nsyns'][index]
         if 'syn_weight' in h5_data:
-            parameters['syn_weight'] = h5_data['syn_weight'].value[index]
+            parameters['syn_weight'] = h5_data['syn_weight'][index]
 
         obj.parameters = parameters
         obj.config = config
@@ -958,10 +1000,11 @@ class EdgeGroup(object):
             if len(synapse_types) != 1:
                 raise Exception("Heterogeneous group, not currently supported.")
 
-            synapse_type = synapse_types.pop()
+            # synapse_type = synapse_types.pop()
             prefix, synapse_type_name = model_template.split(":")
             if prefix.lower() not in ("pynn", "nrn", "nest"):
-                raise NotImplementedError("Only PyNN, NEST and NEURON-native networks currently supported.")
+                raise NotImplementedError(
+                    "Only PyNN, NEST and NEURON-native networks currently supported.")
         else:
             prefix = "pyNN"
             synapse_type_name = "StaticSynapse"
@@ -983,8 +1026,9 @@ class EdgeGroup(object):
 
             receptor_type = receptor_types.pop()
         else:
-            receptor_type = "default"  # temporary hack to make 300-cell example work, due to PyNN bug #597
-                                       # value should really be None.
+            # temporary hack to make 300-cell example work, due to PyNN bug #597
+            receptor_type = "default"
+            # value should really be None.
 
         logger.info("  synapse_type: {}".format(synapse_type_cls))
         logger.info("  receptor_type: {}".format(receptor_type))
@@ -1114,7 +1158,8 @@ class SimulationPlan(object):
         if len(spiketrains) != assembly.size:
             raise NotImplementedError()
         # todo: map cell ids in spikes file to ids/index in the population
-        assembly.set(spike_times=[Sequence(st.times.rescale('ms').magnitude) for st in spiketrains])
+        assembly.set(spike_times=[Sequence(st.times.rescale('ms').magnitude)
+                                  for st in spiketrains])
 
     def _set_input_currents(self, input_config, net):
         # determine which assembly the currents are for
@@ -1169,7 +1214,7 @@ class SimulationPlan(object):
                         else:
                             values = assembly.get_annotations(attr_name)[attr_name]
                             mask = np.logical_and(mask, values == attr_value)
-                    if isinstance(mask, (bool, np.bool_)) and mask == True:
+                    if isinstance(mask, (bool, np.bool_)) and mask is True:
                         mask = slice(None)
                     self.node_set_map[node_set_name].append((assembly, mask))
             elif isinstance(node_set_definition, list):  # compound node set
@@ -1190,7 +1235,8 @@ class SimulationPlan(object):
                 raise NotImplementedError("Only 'spikes' and 'current_clamp' supported")
 
         # configure recording
-        net.record('spikes', include_spike_source=False)  # SONATA requires that we record spikes from all non-virtual nodes
+        # SONATA requires that we record spikes from all non-virtual nodes
+        net.record('spikes', include_spike_source=False)
         for report_name, report_config in self.reports.items():
             targets = self._get_target(report_config, net)
             for (base_assembly, mask) in targets:
@@ -1211,7 +1257,7 @@ class SimulationPlan(object):
                       spikes_sort_order=self.output["spikes_sort_order"],
                       report_config=self.reports,
                       node_sets=self.node_set_map)
-                      # todo: handle reports
+        # todo: handle reports
         net.write_data(io)
 
     @classmethod

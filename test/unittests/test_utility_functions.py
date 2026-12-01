@@ -1,8 +1,5 @@
 from pyNN import utility
-try:
-    import unittest2 as unittest
-except ImportError:
-    import unittest
+import unittest
 import os
 import time
 import sys
@@ -10,10 +7,6 @@ try:
     from io import StringIO
 except ImportError:
     from StringIO import StringIO
-try:
-    basestring
-except NameError:
-    basestring = str
 
 
 class NotifyTests(unittest.TestCase):
@@ -46,16 +39,19 @@ class TimerTest(unittest.TestCase):
         timer = utility.Timer()
         time.sleep(0.1)
         assert timer.elapsed_time() > 0
-        assert isinstance(timer.elapsedTime(format='long'), basestring)
+        assert isinstance(timer.elapsedTime(format='long'), str)
         timer.reset()
 
     def test_diff(self):
         timer = utility.Timer()
         time.sleep(0.1)
-        self.assertAlmostEqual(timer.diff(), 0.1, places=2)
+        self.assertAlmostEqual(timer.diff(), 0.1, places=1)
         time.sleep(0.2)
         self.assertAlmostEqual(timer.diff(), 0.2, places=1)
-        self.assertAlmostEqual(timer.elapsed_time(), 0.3, places=2)
+        self.assertAlmostEqual(timer.elapsed_time(), 0.3, places=1)
+        # we only check to 1 decimal place because with sleep():
+        # "the suspension time may be longer than requested by an arbitrary amount"
+        # "because of the scheduling of other activity in the system"
 
 
 class ProgressBarTest(unittest.TestCase):

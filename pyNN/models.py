@@ -2,12 +2,12 @@
 Base classes for cell and synapse models, whether "standard" (cross-simulator)
 or "native" (restricted to an individual simulator).
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
-from pyNN import descriptions
-from pyNN.parameters import ParameterSpace
+from . import descriptions
+from .parameters import ParameterSpace
 
 
 class BaseModelType(object):
@@ -22,12 +22,14 @@ class BaseModelType(object):
         """
         self.parameter_space = ParameterSpace(self.default_parameters,
                                               self.get_schema(),
-                                              shape=None)
+                                              shape=None,
+                                              component=self.__class__)
         if parameters:
             self.parameter_space.update(**parameters)
 
     def __repr__(self):
-        return "%s(<parameters>)" % self.__class__.__name__  # should really include the parameters explicitly, to be unambiguous
+        # should really include the parameters explicitly, to be unambiguous
+        return "%s(<parameters>)" % self.__class__.__name__
 
     @classmethod
     def has_parameter(cls, name):
@@ -61,7 +63,8 @@ class BaseModelType(object):
             "name": self.__class__.__name__,
             "default_parameters": self.default_parameters,
             "default_initial_values": self.default_initial_values,
-            "parameters": self.parameter_space._parameters,  # should add a describe() method to ParameterSpace
+            "parameters": self.parameter_space._parameters,
+            # should add a describe() method to ParameterSpace
         }
         return descriptions.render(engine, template, context)
 
@@ -72,9 +75,32 @@ class BaseCellType(BaseModelType):
     receptor_types = []
     conductance_based = True  # override for cells with current-based synapses
     injectable = True  # override for spike sources
-    
-    def can_record(self, variable):
-        return variable in self.recordable
+
+    def can_record(self, variable, location=None):
+        if location is None:
+            return variable in self.recordable
+        else:
+            return False
+
+
+class BaseIonChannelModel(BaseModelType):
+    """Base class for ion channel models."""
+    pass
+
+
+class BasePostSynapticResponseModel(BaseModelType):
+    """Base class for post-synaptic response models."""
+    pass
+
+
+class BaseCellTypeComponent(BaseModelType):
+    """docstring needed"""
+    pass
+
+
+class BasePostSynapticResponse(BaseModelType):
+    """docstring needed"""
+    pass
 
 
 class BaseCurrentSource(BaseModelType):
@@ -84,9 +110,14 @@ class BaseCurrentSource(BaseModelType):
 
 class BaseSynapseType(BaseModelType):
     """Base class for synapse model classes."""
-    
-    connection_type = None  # override to specify a non-standard connection type (i.e. GapJunctions)
-    has_presynaptic_components = False  # override for synapses that include an active presynaptic components 
+
+    # override to specify a non-standard connection type (i.e. GapJunctions)
+    connection_type = None
+    # override for synapses that include an active presynaptic components
+    has_presynaptic_components = False
+
+    delay_variable = 'delay'
+    weight_variable = 'weight'
 
     def __init__(self, **parameters):
         """
@@ -96,12 +127,12 @@ class BaseSynapseType(BaseModelType):
         if parameters:
             all_parameters.update(**parameters)
         try:
-            if all_parameters['delay'] is None:
-                all_parameters['delay'] = self._get_minimum_delay()
-            if all_parameters['weight'] is None:
-                all_parameters['weight'] = 0.
+            if all_parameters[self.delay_variable] is None:
+                all_parameters[self.delay_variable] = self._get_minimum_delay()
+            if all_parameters[self.weight_variable] is None:
+                all_parameters[self.weight_variable] = 0.
         except KeyError as e:
-            if e.args[0] != 'delay':  # ElectricalSynapses don't have delays
+            if e.args[0] != self.delay_variable:  # ElectricalSynapses don't have delays
                 raise e
         self.parameter_space = ParameterSpace(all_parameters,
                                               self.get_schema(),

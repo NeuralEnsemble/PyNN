@@ -1,0 +1,63 @@
+[project]
+name = "PyNN"
+version = "0.14.0"
+description = "A Python package for simulator-independent specification of neuronal network models"
+readme = "README.rst"
+requires-python = ">=3.10"
+license = "CECILL-2.1"
+authors = [
+  {name = "The PyNN team", email = "pynn-maintainers@protonmail.com"}
+]
+maintainers = [
+  {name = "The PyNN team", email = "pynn-maintainers@protonmail.com"}
+]
+keywords = ["computational neuroscience, simulation, neuron, nest, brian2, neuromorphic"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Science/Research",
+  "Natural Language :: English",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Education",
+  "Topic :: Scientific/Engineering"
+]
+dependencies = [
+  "lazyarray>=0.5.2",
+  "neo>=0.13.4"
+]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-xdist", "pytest-cov", "flake8", "wheel", "mpi4py", "scipy", "matplotlib", "Cheetah3", "h5py", "Jinja2"]
+doc = ["sphinx>=7,<10", "sphinxawesome-theme>=6,<7"]
+examples = ["matplotlib", "scipy"]
+plotting = ["matplotlib", "scipy"]
+MPI = ["mpi4py"]
+sonata = ["h5py"]
+morphologies = ["morphio"]
+neuron = ["neuron", "nrnutils"]
+brian2 = ["brian2"]
+arbor = ["arbor>=0.10.0,<0.13", "libNeuroML>=0.2.45", "morphio"]
+spiNNaker = ["spyNNaker"]
+neuroml = ["libNeuroML>=0.2.45", "pyNeuroML"]
+nestml = ["nestml>=9"]
+
+[project.urls]
+homepage = "http://neuralensemble.org/PyNN/"
+documentation = "http://neuralensemble.org/docs/PyNN/"
+repository = "https://github.com/NeuralEnsemble/PyNN"
+changelog = "http://neuralensemble.org/docs/PyNN/release_notes.html"
+download = "http://pypi.python.org/pypi/PyNN"
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["pyNN*"]

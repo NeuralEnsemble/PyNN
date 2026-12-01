@@ -13,17 +13,13 @@ Classes for defining STDP rules:
     GutigWeightDependence
     SpikePairRule
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
-try:
-    long
-except NameError:
-    long = int
-from pyNN import descriptions
-from pyNN.standardmodels import StandardSynapseType, STDPWeightDependence, STDPTimingDependence
-from pyNN.parameters import ParameterSpace
+from .. import descriptions, errors
+from ..parameters import ParameterSpace
+from .base import StandardSynapseType, STDPWeightDependence, STDPTimingDependence
 
 
 class StaticSynapse(StandardSynapseType):
@@ -40,7 +36,7 @@ class ElectricalSynapse(StandardSynapseType):
     """
     A bidirectional electrical synapse (gap junction) with fixed conductance
     """
-       
+
     default_parameters = {
         'weight': 0.0  # the (bidirectional) conductance of the gap junction (uS)
     }
@@ -64,7 +60,7 @@ class TsodyksMarkramSynapse(StandardSynapseType):
             depression time constant (ms).
         `tau_facil`:
             facilitation time constant (ms).
-    
+
     .. _`Tsodyks, Uziel and Markram (2000)`: http://www.jneurosci.org/content/20/1/RC50.long
     """
     default_parameters = {
@@ -167,7 +163,7 @@ class STDPMechanism(StandardSynapseType):
             assert isinstance(timing_dependence, STDPTimingDependence)
         if weight_dependence:
             assert isinstance(weight_dependence, STDPWeightDependence)
-        assert isinstance(dendritic_delay_fraction, (int, long, float))
+        assert isinstance(dendritic_delay_fraction, (int, float))
         assert 0 <= dendritic_delay_fraction <= 1
         self.timing_dependence = timing_dependence
         self.weight_dependence = weight_dependence
@@ -176,7 +172,7 @@ class STDPMechanism(StandardSynapseType):
         self.weight = weight
         self.delay = delay or self._get_minimum_delay()
         self._build_translations()
-        
+
     def _build_translations(self):
         self.translations = self.__class__.base_translations  # weight and delay
         for component in (self.timing_dependence, self.weight_dependence, self.voltage_dependence):
@@ -204,10 +200,11 @@ class STDPMechanism(StandardSynapseType):
             return pm
 
     def get_parameter_names(self):
-        assert self.voltage_dependence is None  # once we have some models with v-dep, need to update the following
+        assert self.voltage_dependence is None
+        # once we have some models with v-dep, need to update the following
         return ['weight', 'delay', 'dendritic_delay_fraction'] + \
-                 self.timing_dependence.get_parameter_names() + \
-                   self.weight_dependence.get_parameter_names()
+            self.timing_dependence.get_parameter_names() + \
+            self.weight_dependence.get_parameter_names()
 
     def has_parameter(self, name):
         """Does this model have a parameter with the given name?"""
@@ -246,10 +243,10 @@ class STDPMechanism(StandardSynapseType):
         timing_parameters = self.timing_dependence.native_parameters
         weight_parameters = self.weight_dependence.native_parameters
         parameters = self.translate(
-                        ParameterSpace({'weight': self.weight,
-                                        'delay': self.delay,
-                                        'dendritic_delay_fraction': self.dendritic_delay_fraction},
-                                       self.get_schema()))
+            ParameterSpace({'weight': self.weight,
+                            'delay': self.delay,
+                            'dendritic_delay_fraction': self.dendritic_delay_fraction},
+                           self.get_schema()))
         parameters.update(**timing_parameters)
         parameters.update(**weight_parameters)
         parameters.update(**self.timing_dependence.extra_parameters)
@@ -266,10 +263,12 @@ class STDPMechanism(StandardSynapseType):
         If template is None, then a dictionary containing the template context
         will be returned.
         """
-        context = {'weight_dependence': self.weight_dependence.describe(template=None),
-                   'timing_dependence': self.timing_dependence.describe(template=None),
-                   'voltage_dependence': self.voltage_dependence and self.voltage_dependence.describe(template=None) or None,
-                   'dendritic_delay_fraction': self.dendritic_delay_fraction}
+        context = {
+            'weight_dependence': self.weight_dependence.describe(template=None),
+            'timing_dependence': self.timing_dependence.describe(template=None),
+            'voltage_dependence': self.voltage_dependence and self.voltage_dependence.describe(template=None) or None,  # noqa: E501
+            'dendritic_delay_fraction': self.dendritic_delay_fraction
+        }
         return descriptions.render(engine, template, context)
 
 
@@ -379,8 +378,8 @@ class GutigWeightDependence(STDPWeightDependence):
 
 
 # Not yet implemented for any module
-#class PfisterSpikeTripletRule(STDPTimingDependence):
-#    raise NotImplementedError
+# class PfisterSpikeTripletRule(STDPTimingDependence):
+#     raise NotImplementedError
 
 
 class SpikePairRule(STDPTimingDependence):
@@ -418,17 +417,17 @@ class SpikePairRule(STDPTimingDependence):
 
 class Vogels2011Rule(STDPTimingDependence):
     """
-    Timing-dependence rule from 
+    Timing-dependence rule from
 
       Vogels TP, Sprekeler H, Zenke F, Clopath C, Gerstner W (2011)
       Inhibitory plasticity balances excitation and inhibition in sensory
       pathways and memory networks. Science 334:1569-73
       http://dx.doi.org/10.1126/science.1211095
-  
+
     Potentiation depends on the coincidence of pre- and post-synaptic spikes
     but not on their order. Pre-synaptic spikes in the absence of post-
     synaptic ones produce depression.
-    
+
     Also see http://senselab.med.yale.edu/modeldb/ShowModel.asp?model=143751
     """
 

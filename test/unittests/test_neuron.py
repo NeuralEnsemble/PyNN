@@ -1,14 +1,7 @@
 # encoding: utf-8
 
 import os
-try:
-    from unittest.mock import Mock
-except ImportError:
-    from mock import Mock
-try:
-    basestring
-except NameError:
-    basestring = str
+from unittest.mock import Mock
 try:
     from neuron import h
     import pyNN.neuron as sim
@@ -19,11 +12,9 @@ except ImportError:
     h = Mock()
 
 from pyNN.common import populations
-try:
-    import unittest2 as unittest
-except ImportError:
-    import unittest
-import numpy
+from pyNN.recording import Variable
+import unittest
+import numpy as np
 from numpy.testing import assert_array_equal, assert_array_almost_equal
 
 
@@ -140,7 +131,7 @@ class TestFunctions(unittest.TestCase):
         rng = Mock()
         rng.seed = 28754
         rarr = simulator.nativeRNG_pick(100, rng, 'uniform', [-3, 6])
-        assert isinstance(rarr, numpy.ndarray)
+        assert isinstance(rarr, np.ndarray)
         self.assertEqual(rarr.shape, (100,))
         assert -3 <= rarr.min() < -2.5
         assert 5.5 < rarr.max() < 6
@@ -148,7 +139,7 @@ class TestFunctions(unittest.TestCase):
     def test_list_standard_models(self):
         cell_types = sim.list_standard_models()
         self.assertTrue(len(cell_types) > 10)
-        self.assertIsInstance(cell_types[0], basestring)
+        self.assertIsInstance(cell_types[0], str)
 
     def test_setup(self):
         sim.setup(timestep=0.05, min_delay=0.1, max_delay=1.0)
@@ -251,14 +242,14 @@ class TestPopulation(unittest.TestCase):
         sim.setup()
         self.p = sim.Population(4, sim.IF_cond_exp(**{'tau_m': 12.3,
                                                       'cm': lambda i: 0.987 + 0.01 * i,
-                                                      'i_offset': numpy.array([-0.21, -0.20, -0.19, -0.18])}))
+                                                      'i_offset': np.array([-0.21, -0.20, -0.19, -0.18])}))
 
-    def test__get_parameters(self):
-        ps = self.p._get_parameters('c_m', 'tau_m', 'e_e', 'i_offset')
+    def test__get_native_parameters(self):
+        ps = self.p._get_native_parameters('c_m', 'tau_m', 'e_e', 'i_offset')
         ps.evaluate(simplify=True)
-        assert_array_almost_equal(ps['c_m'], numpy.array([0.987, 0.997, 1.007, 1.017], float),
+        assert_array_almost_equal(ps['c_m'], np.array([0.987, 0.997, 1.007, 1.017], float),
                                   decimal=12)
-        assert_array_almost_equal(ps['i_offset'], numpy.array([-0.21, -0.2, -0.19, -0.18], float),
+        assert_array_almost_equal(ps['i_offset'], np.array([-0.21, -0.2, -0.19, -0.18], float),
                                   decimal=12)
         self.assertEqual(ps['e_e'], 0.0)
 
@@ -292,7 +283,8 @@ class TestConnection(unittest.TestCase):
     def setUp(self):
         self.pre = 0
         self.post = 1
-        self.c = simulator.Connection(MockProjection(), self.pre, self.post,
+        mock_cell = MockCell()
+        self.c = simulator.Connection(MockProjection(), self.pre, self.post, mock_cell, mock_cell.excitatory,
                                       weight=0.123, delay=0.321)
 
     def test_create(self):
@@ -321,8 +313,8 @@ class TestConnection(unittest.TestCase):
         self.c._setup_plasticity(MockPlasticSynapseType(),
                                  {'wmax': 0.04,
                                   'dendritic_delay_fraction': 0})
-        self.assertEqual(self.c.w_max, 0.04)
-        self.c.w_max = 0.05
+        self.assertEqual(self.c.wmax, 0.04)
+        self.c.wmax = 0.05
         self.assertEqual(self.c.weight_adjuster.wmax, 0.05)
 
 
@@ -378,54 +370,54 @@ class TestRecorder(unittest.TestCase):
         pass
 
     def test__record(self):
-        self.rec._record('v', self.cells)
-        self.rec._record('gsyn_inh', self.cells)
-        self.rec._record('spikes', self.cells)
+        self.rec._record(Variable('v', None, label=None), self.cells)
+        self.rec._record(Variable('gsyn_inh', None, label=None), self.cells)
+        self.rec._record(Variable('spikes', None, label=None), self.cells)
         self.assertRaises(Exception, self.rec._record, self.cells)
 
     # def test__get_v(self):
     #    self.rv.recorded['v'] = self.cells
-    #    self.cells[0]._cell.vtrace = numpy.arange(-65.0, -64.0, 0.1)
-    #    self.cells[1]._cell.vtrace = numpy.arange(-64.0, -65.0, -0.1)
-    #    self.cells[0]._cell.record_times = self.cells[1]._cell.record_times = numpy.arange(0.0, 1.0, 0.1)
+    #    self.cells[0]._cell.vtrace = np.arange(-65.0, -64.0, 0.1)
+    #    self.cells[1]._cell.vtrace = np.arange(-64.0, -65.0, -0.1)
+    #    self.cells[0]._cell.recorded_times = self.cells[1]._cell.recorded_times = np.arange(0.0, 1.0, 0.1)
     #    simulator.state.t = simulator.state.dt * len(self.cells[0]._cell.vtrace)
     #    vdata = self.rv._get_current_segment(variables=['v'], filter_ids=None)
     #    self.assertEqual(len(vdata.analogsignals), 1)
-    #    assert_array_equal(numpy.array(vdata.analogsignals[0]),
-    #                        numpy.vstack((self.cells[0]._cell.vtrace, self.cells[1]._cell.vtrace)).T)
+    #    assert_array_equal(np.array(vdata.analogsignals[0]),
+    #                        np.vstack((self.cells[0]._cell.vtrace, self.cells[1]._cell.vtrace)).T)
 
     def test__get_spikes(self):
-        self.rec.recorded['spikes'] = self.cells
-        self.cells[0]._cell.spike_times = numpy.arange(101.0, 111.0)
-        self.cells[1]._cell.spike_times = numpy.arange(13.0, 23.0)
+        self.rec.recorded[Variable('spikes', None, label=None)] = self.cells
+        self.cells[0]._cell.spike_times.from_python(np.arange(101.0, 111.0))
+        self.cells[1]._cell.spike_times.from_python(np.arange(13.0, 23.0))
         simulator.state.t = 111.0
-        sdata = self.rec._get_current_segment(variables=['spikes'], filter_ids=None)
+        sdata = self.rec._get_current_segment(variables=[Variable(location=None, name='spikes', label=None)], filter_ids=None)
         self.assertEqual(len(sdata.spiketrains), 2)
-        assert_array_equal(numpy.array(sdata.spiketrains[0]), self.cells[0]._cell.spike_times)
+        assert_array_equal(np.array(sdata.spiketrains[0]), self.cells[0]._cell.spike_times.as_numpy())
 
     # def test__get_gsyn(self):
     #    self.rg.recorded['gsyn_exc'] = self.cells
     #    self.rg.recorded['gsyn_inh'] = self.cells
     #    for cell in self.cells:
     #        cell._cell.gsyn_trace = {}
-    #        cell._cell.gsyn_trace['excitatory'] = numpy.arange(0.01, 0.0199, 0.001)
-    #        cell._cell.gsyn_trace['inhibitory'] = numpy.arange(1.01, 1.0199, 0.001)
-    #        cell._cell.gsyn_trace['excitatory_TM'] = numpy.arange(2.01, 2.0199, 0.001)
-    #        cell._cell.gsyn_trace['inhibitory_TM'] = numpy.arange(4.01, 4.0199, 0.001)
-    #        cell._cell.record_times = self.cells[1]._cell.record_times = numpy.arange(0.0, 1.0, 0.1)
+    #        cell._cell.gsyn_trace['excitatory'] = np.arange(0.01, 0.0199, 0.001)
+    #        cell._cell.gsyn_trace['inhibitory'] = np.arange(1.01, 1.0199, 0.001)
+    #        cell._cell.gsyn_trace['excitatory_TM'] = np.arange(2.01, 2.0199, 0.001)
+    #        cell._cell.gsyn_trace['inhibitory_TM'] = np.arange(4.01, 4.0199, 0.001)
+    #        cell._cell.recorded_times = self.cells[1]._cell.recorded_times = np.arange(0.0, 1.0, 0.1)
     #    simulator.state.t = simulator.state.dt * len(cell._cell.gsyn_trace['excitatory'])
     #    gdata = self.rg._get_current_segment(variables=['gsyn_exc', 'gsyn_inh'], filter_ids=None)
     #    self.assertEqual(len(gdata.analogsignals), 2)
-    #    assert_array_equal(numpy.array(gdata.analogsignals[0][:,0]),
+    #    assert_array_equal(np.array(gdata.analogsignals[0][:,0]),
     #                        cell._cell.gsyn_trace['excitatory'])
-    #    assert_array_equal(numpy.array(gdata.analogsignals[1][:,0]),
+    #    assert_array_equal(np.array(gdata.analogsignals[1][:,0]),
     #                        cell._cell.gsyn_trace['inhibitory'])
     #
     def test__local_count(self):
-        self.rec.recorded['spikes'] = self.cells
-        self.cells[0]._cell.spike_times = h.Vector(numpy.arange(101.0, 111.0))
-        self.cells[1]._cell.spike_times = h.Vector(numpy.arange(13.0, 33.0))
-        self.assertEqual(self.rec._local_count('spikes', filter_ids=None),
+        self.rec.recorded[Variable('spikes', None, label=None)] = self.cells
+        self.cells[0]._cell.spike_times = h.Vector(np.arange(101.0, 111.0))
+        self.cells[1]._cell.spike_times = h.Vector(np.arange(13.0, 33.0))
+        self.assertEqual(self.rec._local_count(Variable('spikes', location=None, label=None), filter_ids=None),
                          {self.cells[0]: 10, self.cells[1]: 20})
 
 
@@ -433,13 +425,13 @@ class TestRecorder(unittest.TestCase):
 class TestStandardIF(unittest.TestCase):
 
     def test_create_cond_exp(self):
-        cell = cells.StandardIF("conductance", "exp", tau_m=12.3, c_m=0.246, v_rest=-67.8)
+        cell = cells.StandardIFStandardReceptors("conductance", "exp", tau_m=12.3, c_m=0.246, v_rest=-67.8)
         self.assertAlmostEqual(cell.area(), 1e5, places=10)  # µm²
         self.assertEqual(cell(0.5).cm, 0.246)
         self.assertEqual(cell(0.5).pas.g, 2e-5)
 
     def test_get_attributes(self):
-        cell = cells.StandardIF("conductance", "exp", tau_m=12.3, c_m=0.246, v_rest=-67.8)
+        cell = cells.StandardIFStandardReceptors("conductance", "exp", tau_m=12.3, c_m=0.246, v_rest=-67.8)
         self.assertAlmostEqual(cell.tau_m, 12.3, places=10)
         self.assertAlmostEqual(cell.c_m, 0.246, places=10)
 

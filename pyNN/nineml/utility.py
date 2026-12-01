@@ -1,22 +1,22 @@
 # encoding: utf-8
 """
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
-from __future__ import division
 from lazyarray import larray
 from pyNN import random
 from pyNN.parameters import Sequence
 import nineml.user as nineml
 
-#catalog_url = "http://svn.incf.org/svn/nineml/catalog"
-#catalog_url = join(dirname(__file__), "catalog")
+# catalog_url = "http://svn.incf.org/svn/nineml/catalog"
+# catalog_url = join(dirname(__file__), "catalog")
 catalog_url = "catalog"
 
 
-units_map = {  # arguably we should do the units mapping with the PyNN names, i.e. before translation.
+units_map = {
+    # arguably we should do the units mapping with the PyNN names, i.e. before translation.
     "time": "ms",
     "potential": "mV",
     "threshold": "mV",
@@ -40,7 +40,10 @@ def reverse_map(D):
     E = {}
     for k, v in D.items():
         if v in E:
-            raise KeyError("Cannot reverse this mapping, as it is not one-to-one ('%s' would map to both '%s' and '%s')" % (v, E[v], k))
+            raise KeyError(
+                "Cannot reverse this mapping, as it is not one-to-one "
+                f"('{v}' would map to both '{E[v]}' and '{k}')"
+            )
         E[v] = k
     return E
 
@@ -78,7 +81,8 @@ def build_random_distribution(random_distribution_component):
     rd_params = [rd.property(rdp_name).value for rdp_name in rd_param_names]
     if rd_name == 'exponential':
         # temporary hack - need to implement a proper translation mechanism
-        rd_params[0] = 1000.0 / rd_params[0]   # UncertML uses rate in Hz, PyNN uses beta (1/rate) in ms
+        # UncertML uses rate in Hz, PyNN uses beta (1/rate) in ms
+        rd_params[0] = 1000.0 / rd_params[0]
     rand_distr = random.RandomDistribution(rd_name, rd_params)
     return rand_distr
 
@@ -97,11 +101,13 @@ def build_parameter_set(parameters, shape=None, dimensionless=False):
             elif isinstance(value, random.RandomDistribution):
                 rand_distr = value
                 value = nineml.RandomDistributionComponent(
-                    name="%s(%s)" % (rand_distr.name, ",".join(str(p) for p in rand_distr.parameters)),
+                    name="%s(%s)" % (rand_distr.name, ",".join(str(p)
+                                                               for p in rand_distr.parameters)),
                     definition=nineml.Definition(random_distribution_url_map[rand_distr.name],
                                                  "random"),
-                    parameters=build_parameter_set(map_random_distribution_parameters(rand_distr.name, rand_distr.parameters),
-                                                   dimensionless=True))
+                    parameters=build_parameter_set(
+                        map_random_distribution_parameters(rand_distr.name, rand_distr.parameters),
+                        dimensionless=True))
             else:
                 raise Exception("not supported")
         else:
@@ -109,7 +115,7 @@ def build_parameter_set(parameters, shape=None, dimensionless=False):
                 value = int(value)
         if dimensionless:
             unit = "dimensionless"
-        elif isinstance(value, basestring):
+        elif isinstance(value, str):
             unit = None
         else:
             unit = infer_units(name)

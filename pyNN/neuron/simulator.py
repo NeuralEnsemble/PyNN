@@ -15,31 +15,54 @@ Attributes:
 All other functions and classes are private, and should not be used by other
 modules.
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 
 """
 
-try:
-    xrange
-except NameError:
-    xrange = range
-from pyNN import __path__ as pyNN_path
-from pyNN import common
 import logging
-import numpy
 import os.path
-from neuron import h, nrn_dll_loaded
 from operator import itemgetter
+import warnings
+
+import neuron
+import numpy as np
+from neuron import h, nrn_dll_loaded
+
+from .. import common
+from ..core import find, run_command
+from ..morphology import MorphologyFilter
+
 
 logger = logging.getLogger("PyNN")
 name = "NEURON"  # for use in annotating output data
 
-# Instead of starting the projection var-GID range from 0, the first _MIN_PROJECTION_VARGID are 
+# Instead of starting the projection var-GID range from 0, the first _MIN_PROJECTION_VARGID are
 # reserved for other potential uses
-_MIN_PROJECTION_VARGID = 1000000 
+_MIN_PROJECTION_VARGID = 1000000
 
 # --- Internal NEURON functionality --------------------------------------------
+
+
+def build_extensions():
+
+    nrnivmodl = find("nrnivmodl")
+    if not nrnivmodl:
+        warnings.warn("Unable to find nrnivmodl. It will not be possible to use the pyNN.neuron module.")
+        return
+
+    logger.debug(f"nrnivmodl found at {nrnivmodl}")
+
+    mech_path = os.path.join(os.path.dirname(__file__), "nmodl")
+    result, stdout = run_command(nrnivmodl, mech_path)
+    # test if nrnivmodl was successful
+    if result != 0:
+        err_msg = "\n  ".join(stdout)
+        warnings.warn(f"Unable to compile NEURON extensions. Output was:\n  {err_msg}")
+    else:
+        logger.info("Successfully compiled NEURON extensions.")
+
+    return mech_path
 
 
 def load_mechanisms(path):
@@ -54,22 +77,11 @@ def load_mechanisms(path):
     which the directory 'i686' (or 'x86_64' or 'powerpc' depending on your
     platform) was created.
     """
-    import platform
-
-    global nrn_dll_loaded
-    if path in nrn_dll_loaded:
-        logger.warning("Mechanisms already loaded from path: %s" % path)
-        return
-    # in case NEURON is assuming a different architecture to Python,
-    # we try multiple possibilities
-    arch_list = [platform.machine(), 'i686', 'x86_64', 'powerpc', 'umac']
-    for arch in arch_list:
-        lib_path = os.path.join(path, arch, '.libs', 'libnrnmech.so')
-        if os.path.exists(lib_path):
-            h.nrn_load_dll(lib_path)
-            nrn_dll_loaded.append(path)
-            return
-    raise IOError("NEURON mechanisms not found in %s. You may need to run 'nrnivmodl' in this directory." % path)
+    result = neuron.load_mechanisms(path)
+    if not result:
+        raise IOError(
+            f"NEURON mechanisms not found in {path}. "
+            "You may need to run 'nrnivmodl' in this directory.")
 
 
 def is_point_process(obj):
@@ -85,8 +97,8 @@ def nativeRNG_pick(n, rng, distribution='uniform', parameters=[0, 1]):
     """
     native_rng = h.Random(0 or rng.seed)
     rarr = [getattr(native_rng, distribution)(*parameters)]
-    rarr.extend([native_rng.repick() for j in xrange(n - 1)])
-    return numpy.array(rarr)
+    rarr.extend([native_rng.repick() for j in range(n - 1)])
+    return np.array(rarr)
 
 
 def h_property(name):
@@ -103,7 +115,7 @@ def h_property(name):
 class _Initializer(object):
     """
     Manage initialization of NEURON cells. Rather than create an
-    `FInializeHandler` instance for each cell that needs to initialize itself,
+    `FInitializeHandler` instance for each cell that needs to initialize itself,
     we create a single instance, and use an instance of this class to maintain
     a list of cells that need to be initialized.
 
@@ -118,7 +130,7 @@ class _Initializer(object):
         """
         h('objref initializer')
         h.initializer = self
-        self.fih = h.FInitializeHandler(1, "initializer._initialize()")
+        self.fih = h.FInitializeHandler(0, "initializer._initialize()")
         self.clear()
 
     def register(self, *items):
@@ -156,7 +168,7 @@ class _State(common.control.BaseState):
 
     def __init__(self):
         """Initialize the simulator."""
-        super(_State, self).__init__()
+        super().__init__()
         h('min_delay = -1')
         h('tstop = 0')
         h('steps_per_ms = 1/dt')
@@ -169,6 +181,7 @@ class _State(common.control.BaseState):
         self.clear()
         self.default_maxstep = 10.0
         self.native_rng_baseseed = 0
+        self.record_sample_times = False
 
     t = h_property('t')
 
@@ -194,20 +207,21 @@ class _State(common.control.BaseState):
 
     def register_gid(self, gid, source, section=None):
         """Register a global ID with the global `ParallelContext` instance."""
-        ###print("registering gid %s to %s (section=%s)" % (gid, source, section))
-        self.parallel_context.set_gid2node(gid, self.mpi_rank)  # assign the gid to this node
+        # assign the gid to this node
+        self.parallel_context.set_gid2node(gid, self.mpi_rank)
+
+        # associate the cell spike source with the gid (using a temporary NetCon)
         if is_point_process(source):
-            nc = h.NetCon(source, None)                          # } associate the cell spike source
+            nc = h.NetCon(source, None)
         else:
             nc = h.NetCon(source, None, sec=section)
-        self.parallel_context.cell(gid, nc)                     # } with the gid (using a temporary NetCon)
-        self.gid_sources.append(source)  # gid_clear (in _State.reset()) will cause a
-                                        # segmentation fault if any of the sources
-                                        # registered using pc.cell() no longer exist, so
-                                        # we keep a reference to all sources in the
-                                        # global gid_sources list. It would be nicer to
-                                        # be able to unregister a gid and have a __del__
-                                        # method in ID, but this will do for now.
+        self.parallel_context.cell(gid, nc)
+
+        # gid_clear (in _State.reset()) will cause a segmentation fault if any of the sources
+        # registered using pc.cell() no longer exist, so we keep a reference to all sources in
+        # the global gid_sources list. It would be nicer to be able to unregister a gid and have
+        # a __del__ # method in ID, but this will do for now.
+        self.gid_sources.append(source)
 
     def clear(self):
         self.parallel_context.gid_clear()
@@ -215,7 +229,9 @@ class _State(common.control.BaseState):
         self.recorders = set([])
         self.current_sources = []
         self.gid_counter = 0
-        self.vargid_offsets = dict()  # Contains the start of the available "variable"-GID range for each projection (as opposed to "cell"-GIDs)
+        # `vargid_offsets` contains the start of the available "variable"-GID range
+        # for each projection (as opposed to "cell"-GIDs)
+        self.vargid_offsets = dict()
         h.plastic_connections = []
         self.segment_counter = -1
         self.reset()
@@ -238,14 +254,16 @@ class _State(common.control.BaseState):
                 state.parallel_context.setup_transfer()
             h.finitialize()
             self.tstop = 0
-            logger.debug("default_maxstep on host #%d = %g" % (self.mpi_rank, self.default_maxstep))
-            logger.debug("local_minimum_delay on host #%d = %g" % (self.mpi_rank, local_minimum_delay))
+            logger.debug("default_maxstep on host #{self.mpi_rank} = {self.default_maxstep}")
+            logger.debug("local_minimum_delay on host #{self.mpi_rank} = {local_minimum_delay}")
             if self.min_delay == 'auto':
                 self.min_delay = local_minimum_delay
             else:
                 if self.num_processes > 1:
-                    assert local_minimum_delay >= self.min_delay, \
-                       "There are connections with delays (%g) shorter than the minimum delay (%g)" % (local_minimum_delay, self.min_delay)
+                    if local_minimum_delay < self.min_delay:
+                        raise ValueError(
+                            f"There are connections with delays ({local_minimum_delay}) "
+                            f"shorter than the minimum delay ({self.min_delay})")
 
     def _update_current_sources(self, tstop):
         for source in self.current_sources:
@@ -260,7 +278,6 @@ class _State(common.control.BaseState):
         self._update_current_sources(tstop)
         self._pre_run()
         self.tstop = tstop
-        #logger.info("Running the simulation until %g ms" % tstop)
         if self.tstop > self.t:
             self.parallel_context.psolve(self.tstop)
 
@@ -274,8 +291,8 @@ class _State(common.control.BaseState):
 
     def get_vargids(self, projection, pre_idx, post_idx):
         """
-        Get new "variable"-GIDs (as opposed to the "cell"-GIDs) for a given pre->post connection 
-        pair for a given projection. 
+        Get new "variable"-GIDs (as opposed to the "cell"-GIDs) for a given pre->post connection
+        pair for a given projection.
 
         `projection`  -- projection
         `pre_idx`     -- index of the presynaptic cell
@@ -287,12 +304,12 @@ class _State(common.control.BaseState):
             # Get the projection with the current maximum vargid offset
             if len(self.vargid_offsets):
                 newest_proj, offset = max(self.vargid_offsets.items(), key=itemgetter(1))
-                # Allocate it a large enough range for a mutual all-to-all connection (assumes that 
-                # there are no duplicate pre_idx->post_idx connections for the same projection. If
-                # that is really desirable a new projection will need to be used)
+                # Allocate it a large enough range for a mutual all-to-all connection (assumes
+                # that there are no duplicate pre_idx->post_idx connections for the same
+                # projection. If that is really desirable a new projection will need to be used)
                 offset += 2 * len(newest_proj.pre) * len(newest_proj.post)
             else:
-                offset = _MIN_PROJECTION_VARGID 
+                offset = _MIN_PROJECTION_VARGID
             self.vargid_offsets[projection] = offset
         pre_post_vargid = offset + 2 * (pre_idx + post_idx * len(projection.pre))
         post_pre_vargid = pre_post_vargid + 1
@@ -309,7 +326,7 @@ class ID(int, common.IDMixin):
         int.__init__(n)
         common.IDMixin.__init__(self)
 
-    def _build_cell(self, cell_model, cell_parameters):
+    def _build_cell(self, cell_model, cell_parameters, post_synaptic_receptor_models=None):
         """
         Create a cell in NEURON, and register its global ID.
 
@@ -319,12 +336,33 @@ class ID(int, common.IDMixin):
                         explicitly described that yet).
         `cell_parameters` -- a ParameterSpace containing the parameters used to
                              initialise the cell model.
+
+        todo: update for post_synaptic_receptor_models
         """
         gid = int(self)
-        self._cell = cell_model(**cell_parameters)          # create the cell object
+
+        if post_synaptic_receptor_models:
+            # extract post-synaptic receptor parameters
+            psr_parameters = {}
+            for receptor_name in post_synaptic_receptor_models:
+                psr_parameters[receptor_name] = cell_parameters.pop(receptor_name)
+
+        self._cell = cell_model(**cell_parameters)  # create the cell object
+
+        if post_synaptic_receptor_models:
+            # create and parameterize post-synaptic receptor objects
+            self._cell.set_parameters()
+            for receptor_name, psr_model in post_synaptic_receptor_models.items():
+                psr_obj = psr_model(0.5, sec=self._cell)
+                setattr(self._cell, receptor_name, psr_obj)
+                for pname, value in psr_parameters[receptor_name].items():
+                    setattr(psr_obj, pname, value)
+
         state.register_gid(gid, self._cell.source, section=self._cell.source_section)
-        if hasattr(self._cell, "get_threshold"):            # this is not adequate, since the threshold may be changed after cell creation
-            state.parallel_context.threshold(int(self), self._cell.get_threshold())  # the problem is that self._cell does not know its own gid
+        if hasattr(self._cell, "get_threshold"):
+            # this is not adequate, since the threshold may be changed after cell creation
+            state.parallel_context.threshold(int(self), self._cell.get_threshold())
+            # the problem is that self._cell does not know its own gid
 
     def get_initial_value(self, variable):
         """Get the initial value of a state variable of the cell."""
@@ -344,30 +382,25 @@ class Connection(common.Connection):
     attributes.
     """
 
-    def __init__(self, projection, pre, post, **parameters):
+    def __init__(self, projection, pre, post, cell_obj, target_object, **parameters):
         """
         Create a new connection.
         """
-        #logger.debug("Creating connection from %d to %d, weight %g" % (pre, post, parameters['weight']))
         self.presynaptic_index = pre
-        self.postsynaptic_index = post
         self.presynaptic_cell = projection.pre[pre]
+        self.postsynaptic_index = post
         self.postsynaptic_cell = projection.post[post]
-        if "." in projection.receptor_type:
-            section, target = projection.receptor_type.split(".")
-            target_object = getattr(getattr(self.postsynaptic_cell._cell, section), target)
-        else:
-            target_object = getattr(self.postsynaptic_cell._cell, projection.receptor_type)
         self.nc = state.parallel_context.gid_connect(int(self.presynaptic_cell), target_object)
         self.nc.weight[0] = parameters.pop('weight')
         # if we have a mechanism (e.g. from 9ML) that includes multiple
         # synaptic channels, need to set nc.weight[1] here
-        if self.nc.wcnt() > 1 and hasattr(self.postsynaptic_cell._cell, "type"):
-            self.nc.weight[1] = self.postsynaptic_cell._cell.type.receptor_types.index(projection.receptor_type)
+        if self.nc.wcnt() > 1 and hasattr(cell_obj, "type"):
+            self.nc.weight[1] = cell_obj.type.receptor_types.index(projection.receptor_type)
         self.nc.delay = parameters.pop('delay')
         if projection.synapse_type.model is not None:
             self._setup_plasticity(projection.synapse_type, parameters)
-        # nc.threshold is supposed to be set by ParallelContext.threshold, called in _build_cell(), above, but this hasn't been tested
+        # nc.threshold is supposed to be set by ParallelContext.threshold,
+        # called in _build_cell(), above, but this hasn't been tested
 
     def _setup_plasticity(self, synapse_type, parameters):
         """
@@ -393,12 +426,15 @@ class Connection(common.Connection):
         elif synapse_type.postsynaptic_variable is None:
             self.ddf = 0
         else:
-            raise NotImplementedError("Only post-synaptic-spike-dependent mechanisms available for now.")
-        self.pre2wa = state.parallel_context.gid_connect(int(self.presynaptic_cell), self.weight_adjuster)
+            raise NotImplementedError(
+                "Only post-synaptic-spike-dependent mechanisms available for now.")
+        self.pre2wa = state.parallel_context.gid_connect(int(self.presynaptic_cell),
+                                                         self.weight_adjuster)
         self.pre2wa.threshold = self.nc.threshold
         self.pre2wa.delay = self.nc.delay * (1 - self.ddf)
         if self.pre2wa.delay > 1e-9:
-            self.pre2wa.delay -= 1e-9   # we subtract a small value so that the synaptic weight gets updated before it is used.
+            # we subtract a small value so that the synaptic weight gets updated before it is used
+            self.pre2wa.delay -= 1e-9
         if synapse_type.postsynaptic_variable == 'spikes':
             # directly create NetCon as wa is on the same machine as the post-synaptic cell
             self.post2wa = h.NetCon(self.postsynaptic_cell._cell.source, self.weight_adjuster,
@@ -413,18 +449,20 @@ class Connection(common.Connection):
         parameters.pop('y', None)   # would be better to actually use these initial values
         for name, value in parameters.items():
             setattr(self.weight_adjuster, name, value)
-        if mechanism == 'TsodyksMarkramWA':  # or could assume that any weight_adjuster parameter called "tau_syn" should be set like this
+        if mechanism == 'TsodyksMarkramWA':
+            # or could assume that any weight_adjuster parameter called "tau_syn"
+            # should be set like this
             self.weight_adjuster.tau_syn = self.nc.syn().tau
         elif 'Stochastic' in mechanism:
             pass
             # todo: (optionally?) set per-stream RNG, i.e.
-            #self.rng = h.Random(seed)
-            #self.rng.uniform()
-            #self.weight_adjuster.setRNG(self.rng)
+            #       self.rng = h.Random(seed)
+            #       self.rng.uniform()
+            #       self.weight_adjuster.setRNG(self.rng)
         # setpointer
         i = len(h.plastic_connections)
         h.plastic_connections.append(self)
-        h('setpointer plastic_connections._[%d].weight_adjuster.wsyn, plastic_connections._[%d].nc.weight' % (i, i))
+        h(f"setpointer plastic_connections._[{i}].weight_adjuster.wsyn, plastic_connections._[{i}].nc.weight")  # noqa: E501
 
     def _set_weight(self, w):
         self.nc.weight[0] = w
@@ -458,51 +496,47 @@ class GapJunction(object):
     interface that allows access to the connection's conductance attributes
     """
 
-    def __init__(self, projection, pre, post, **parameters):
+    def __init__(self, projection, pre, post, cell_obj, target_object, **parameters):
         self.presynaptic_index = pre
         self.postsynaptic_index = post
-        segment_name = projection.receptor_type
-        # Strip 'gap' string from receptor_type (not sure about this, it is currently appended to
-        # the available synapse types in the NCML model segments but is not really necessary and 
-        # it feels a bit hacky but it makes the list of receptor types more comprehensible)
-        if segment_name.endswith('.gap'): 
-            segment_name = segment_name[:-4]
-        self.segment = getattr(projection.post[post]._cell, segment_name)
+        # `target_object` is the section in which to create the gap junction
+        self.segment = target_object
         pre_post_vargid, post_pre_vargid = state.get_vargids(projection, pre, post)
-        self._make_connection(self.segment, parameters.pop('weight'), pre_post_vargid,   
+        self._make_connection(self.segment, parameters.pop('weight'), pre_post_vargid,
                               post_pre_vargid, projection.pre[pre], projection.post[post])
-        
+
     def _make_connection(self, segment, weight, local_to_remote_vargid, remote_to_local_vargid,
-                         local_gid, remote_gid):       
+                         local_gid, remote_gid):
         logger.debug("Setting source_var on local cell {} to connect to target_var on remote "
                      "cell {} with vargid {} on process {}"
-                    .format(local_gid, remote_gid, local_to_remote_vargid, 
-                            state.mpi_rank))
-        # Set up the source reference for the local->remote connection 
-        state.parallel_context.source_var(segment(0.5)._ref_v, local_to_remote_vargid)              
+                     .format(local_gid, remote_gid, local_to_remote_vargid,
+                             state.mpi_rank))
+        # Set up the source reference for the local->remote connection
+        state.parallel_context.source_var(segment(0.5)._ref_v, local_to_remote_vargid,
+                                          sec=segment)
         # Create the gap_junction and set its weight
         self.gap = h.Gap(0.5, sec=segment)
         self.gap.g = weight
         # Connect the gap junction with the source_var
         logger.debug("Setting target_var on local cell {} to connect to source_var on remote "
                      "cell {} with vargid {} on process {}"
-                    .format(local_gid, remote_gid, remote_to_local_vargid, 
-                            state.mpi_rank))
+                     .format(local_gid, remote_gid, remote_to_local_vargid,
+                             state.mpi_rank))
         # set up the target reference for the remote->local connection
-        state.parallel_context.target_var(self.gap._ref_vgap, remote_to_local_vargid)
-        
+        state.parallel_context.target_var(self.gap, self.gap._ref_vgap, remote_to_local_vargid)
+
     def _set_weight(self, w):
         self.gap.g = w
 
     def _get_weight(self):
         """Gap junction conductance in µS."""
         return self.gap.g
-    
+
     weight = property(_get_weight, _set_weight)
-    
+
     def as_tuple(self, *attribute_names):
         return tuple(getattr(self, name) for name in attribute_names)
-    
+
 
 class GapJunctionPresynaptic(GapJunction):
     """
@@ -510,19 +544,19 @@ class GapJunctionPresynaptic(GapJunction):
     so it shares its functionality with the GapJunction connection object, with the exception that
     the pre and post synaptic cells are switched
     """
-    
+
     def __init__(self, projection, pre, post, **parameters):
         self.presynaptic_index = pre
         self.postsynaptic_index = post
-        if projection.source.endswith('.gap'): 
+        if projection.source.endswith('.gap'):
             segment_name = projection.source[:-4]
         else:
             segment_name = projection.source
         self.segment = getattr(projection.pre[pre]._cell, segment_name)
         pre_post_vargid, post_pre_vargid = state.get_vargids(projection, pre, post)
-        self._make_connection(self.segment, parameters.pop('weight'), post_pre_vargid, 
+        self._make_connection(self.segment, parameters.pop('weight'), post_pre_vargid,
                               pre_post_vargid, projection.post[post], projection.pre[pre])
-    
+
 
 def generate_synapse_property(name):
     def _get(self):
@@ -531,12 +565,14 @@ def generate_synapse_property(name):
     def _set(self, val):
         setattr(self.weight_adjuster, name, val)
     return property(_get, _set)
-setattr(Connection, 'w_max', generate_synapse_property('wmax'))
-setattr(Connection, 'w_min', generate_synapse_property('wmin'))
-setattr(Connection, 'A_plus', generate_synapse_property('aLTP'))
-setattr(Connection, 'A_minus', generate_synapse_property('aLTD'))
-setattr(Connection, 'tau_plus', generate_synapse_property('tauLTP'))
-setattr(Connection, 'tau_minus', generate_synapse_property('tauLTD'))
+
+
+setattr(Connection, 'wmax', generate_synapse_property('wmax'))
+setattr(Connection, 'wmin', generate_synapse_property('wmin'))
+setattr(Connection, 'aLTP', generate_synapse_property('aLTP'))
+setattr(Connection, 'aLTD', generate_synapse_property('aLTD'))
+setattr(Connection, 'tauLTP', generate_synapse_property('tauLTP'))
+setattr(Connection, 'tauLTD', generate_synapse_property('tauLTD'))
 setattr(Connection, 'U', generate_synapse_property('U'))
 setattr(Connection, 'tau_rec', generate_synapse_property('tau_rec'))
 setattr(Connection, 'tau_facil', generate_synapse_property('tau_facil'))
@@ -547,9 +583,14 @@ setattr(Connection, 'rho', generate_synapse_property('rho'))
 
 # --- Initialization, and module attributes ------------------------------------
 
-mech_path = os.path.join(pyNN_path[0], 'neuron', 'nmodl')
-load_mechanisms(mech_path)  # maintains a list of mechanisms that have already been imported
+mech_path = os.path.join(os.path.dirname(__file__), "nmodl")
+try:
+    load_mechanisms(mech_path)  # maintains a list of mechanisms that have already been imported
+except OSError:
+    mech_path = build_extensions()
+    load_mechanisms(mech_path)
 state = _State()  # a Singleton, so only a single instance ever exists
 del _State
 initializer = _Initializer()
 del _Initializer
+dummy = h.Section()  # dummy section to allow introspection of NMODL mechanisms

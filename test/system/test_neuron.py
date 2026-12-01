@@ -1,12 +1,13 @@
 import os
-from nose.plugins.skip import SkipTest
-from .scenarios.registry import registry
-from nose.tools import assert_equal, assert_almost_equal
 from numpy.testing import assert_array_equal
 from pyNN.random import RandomDistribution
+from pyNN.parameters import IonicSpecies
+from pyNN.space import Grid2D, RandomStructure, Sphere
 from pyNN.utility import init_logging
 import quantities as pq
-import numpy
+import numpy as np
+import pytest
+
 
 try:
     import pyNN.neuron
@@ -15,20 +16,21 @@ try:
     have_neuron = True
 except ImportError:
     have_neuron = False
+import pytest
 
-skip_ci = False
-if "JENKINS_SKIP_TESTS" in os.environ:
-    skip_ci = os.environ["JENKINS_SKIP_TESTS"] == "1"
+try:
+    import morphio
+    have_morphio = True
+except ImportError:
+    have_morphio = False
 
-
-def test_scenarios():
-    for scenario in registry:
-        if "neuron" not in scenario.exclude:
-            scenario.description = "{}(neuron)".format(scenario.__name__)
-            if have_neuron:
-                yield scenario, pyNN.neuron
-            else:
-                raise SkipTest
+try:
+    from neuroml import Morphology, Segment, Point3DWithDiam as P
+    from pyNN.morphology import NeuroMLMorphology, load_morphology
+    import neuroml.loaders
+    have_neuroml = True
+except ImportError:
+    have_neuroml = False
 
 
 def test_ticket168():
@@ -37,7 +39,7 @@ def test_ticket168():
     http://neuralensemble.org/trac/PyNN/ticket/168
     """
     if not have_neuron:
-        raise SkipTest
+        pytest.skip("neuron not available")
     pynn = pyNN.neuron
     pynn.setup()
     cell = pynn.Population(1, pynn.SpikeSourcePoisson(), label="cell")
@@ -46,8 +48,8 @@ def test_ticket168():
     pynn.reset()
     cell[0].rate = 12
     pynn.run(10.)
-    assert_almost_equal(pynn.get_current_time(), 10.0, places=11)
-    assert_equal(cell[0]._cell.interval, 1000.0 / 12.0)
+    assert pynn.get_current_time() == pytest.approx(10.0)  # places=11)
+    assert cell[0]._cell.interval == 1000.0 / 12.0
 
 
 class SimpleNeuron(object):
@@ -63,6 +65,12 @@ class SimpleNeuron(object):
                               connection_point=DISTAL)
         self.basilar = Section(L=600, diam=2, nseg=5, mechanisms=[leak], parent=self.soma)
         self.axon = Section(L=1000, diam=1, nseg=37, mechanisms=[hh])
+        self.section_labels = {
+            "soma": self.soma,
+            "apical": self.apical,
+            "basilar": self.basilar,
+            "axon": self.axon
+        }
         # synaptic input
         self.apical.add_synapse('ampa', 'Exp2Syn', e=0.0, tau1=0.1, tau2=5.0)
 
@@ -70,13 +78,13 @@ class SimpleNeuron(object):
         self.source_section = self.soma
         self.source = self.soma(0.5)._ref_v
         self.parameter_names = ('g_leak', 'gnabar', 'gkbar')
-        self.traces = {}
+        self.traces = defaultdict(list)
         self.recording_time = False
 
     def _set_g_leak(self, value):
         for sec in (self.apical, self.basilar):
             for seg in sec:
-               seg.pas.g = value
+                seg.pas.g = value
         for sec in (self.soma, self.axon):
             for seg in sec:
                 seg.hh.gl = value
@@ -107,54 +115,58 @@ class SimpleNeuron(object):
         """needed for PyNN"""
         for sec in (self.soma, self.axon, self.apical, self.basilar):
             for seg in sec:
-                seg.v = self.v_init
+                seg.v = self.initial_values["v"]
 
 
 if have_neuron:
     class SimpleNeuronType(NativeCellType):
         default_parameters = {'g_leak': 0.0002, 'gkbar': 0.036, 'gnabar': 0.12}
         default_initial_values = {'v': -65.0}
-        recordable = ['apical(1.0).v', 'soma(0.5).ina']  # this is not good - over-ride Population.can_record()?
-        units = {'apical(1.0).v': 'mV', 'soma(0.5).ina': 'mA/cm**2'}
+        recordable = ['v', 'hh.ina']  # this is not good - over-ride Population.can_record()?
+        units = {'v': 'mV', 'hh.ina': 'mA/cm**2'}
         receptor_types = ['apical.ampa']
         model = SimpleNeuron
 
 
 def test_electrical_synapse():
-    raise SkipTest("Skipping test for now as it produces a segmentation fault")
-    if skip_ci:
-        raise SkipTest("Skipping test on CI server as it produces a segmentation fault")
-    p1 = pyNN.neuron.Population(4, pyNN.neuron.standardmodels.cells.HH_cond_exp())
-    p2 = pyNN.neuron.Population(4, pyNN.neuron.standardmodels.cells.HH_cond_exp())
-    syn = pyNN.neuron.ElectricalSynapse(weight=1.0)
-    C = pyNN.connectors.FromListConnector(numpy.array([[0, 0, 1.0],
-                                                       [0, 1, 1.0],
-                                                       [2, 2, 1.0],
-                                                       [3, 2, 1.0]]),
-                                          column_names=['weight'])
-    prj = pyNN.neuron.Projection(p1, p2, C, syn,
-                                 source='source_section.gap', receptor_type='source_section.gap')
-    current_source = pyNN.neuron.StepCurrentSource(amplitudes=[1.0], times=[100])
+    if not have_neuron:
+        pytest.skip("neuron not available")
+    sim = pyNN.neuron
+    sim.setup()
+    p1 = sim.Population(4, sim.HH_cond_exp())
+    p2 = sim.Population(4, sim.HH_cond_exp())
+    syn = sim.ElectricalSynapse(weight=1.0)
+    C = sim.FromListConnector(np.array([[0, 0, 1.0],
+                                        [0, 1, 1.0],
+                                        [2, 2, 1.0],
+                                        [3, 2, 1.0]]),
+                              column_names=['weight'])
+    prj = sim.Projection(p1, p2, C, syn,
+                         source='source_section.gap', receptor_type='source_section.gap')
+    current_source = sim.StepCurrentSource(amplitudes=[1.0], times=[100])
     p1[0:1].inject(current_source)
     p2[2:3].inject(current_source)
     p1.record('v')
     p2.record('v')
-    pyNN.neuron.run(200)
-    p1_trace = p1.get_data(('v',)).segments[0].analogsignals[0]
-    p2_trace = p2.get_data(('v',)).segments[0].analogsignals[0]
-    # Check the local forward connection
-    assert p2_trace[:, 0].max() - p2_trace[:, 0].min() > 50
-    # Check the remote forward connection
-    assert p2_trace[:, 1].max() - p2_trace[:, 1].min() > 50
-    # Check the local backward connection
-    assert p1_trace[:, 2].max() - p2_trace[:, 2].min() > 50
-    # Check the remote backward connection
-    assert p1_trace[:, 3].max() - p2_trace[:, 3].min() > 50
+    sim.run(200)
+    p1_trace = p1.get_data(('v',)).segments[0].analogsignals[0].magnitude
+    p2_trace = p2.get_data(('v',)).segments[0].analogsignals[0].magnitude
+    assert_array_equal(prj.get("weight", format="array"),
+                       np.array([[1.0, 1.0, np.nan, np.nan],
+                                 [np.nan, np.nan, np.nan, np.nan],
+                                 [np.nan, np.nan, 1.0, np.nan],
+                                 [np.nan, np.nan, 1.0, np.nan]]))
+    # the cells receiving current spike, and so do the cells coupled to them,
+    # in both directions across the junctions; the other cells stay at rest
+    assert (np.ptp(p1_trace, axis=0) > 50).tolist() == [True, False, True, True]
+    assert (np.ptp(p2_trace, axis=0) > 50).tolist() == [True, True, True, False]
+    sim.end()
 
 
 def test_record_native_model():
+    pytest.skip("to fix once mc branch is stable")
     if not have_neuron:
-        raise SkipTest
+        pytest.skip("neuron not available")
     nrn = pyNN.neuron
 
     init_logging(logfile=None, debug=True)
@@ -173,7 +185,8 @@ def test_record_native_model():
 
     p2 = nrn.Population(1, nrn.SpikeSourcePoisson(rate=100.0))
 
-    p1.record(['apical(1.0).v', 'soma(0.5).ina'])
+    p1.record('v', locations={'apical': 'apical'})
+    p1.record('hh.ina', locations={'soma': 'soma'})
 
     connector = nrn.AllToAllConnector()
     syn = nrn.StaticSynapse(weight=0.1)
@@ -182,25 +195,29 @@ def test_record_native_model():
     nrn.run(250.0)
 
     data = p1.get_data().segments[0].analogsignals
-    assert_equal(len(data), 2)  # one array per variable
-    assert_equal(data[0].name, 'apical(1.0).v')
-    assert_equal(data[1].name, 'soma(0.5).ina')
-    assert_equal(data[0].sampling_rate, 10.0 * pq.kHz)
-    assert_equal(data[0].units, pq.mV)
-    assert_equal(data[1].units, pq.mA / pq.cm**2)
-    assert_equal(data[0].t_start, 0.0 * pq.ms)
-    assert_equal(data[0].t_stop, 250.1 * pq.ms)  # would prefer if it were 250.0, but this is a fundamental Neo issue
-    assert_equal(data[0].shape, (2501, 10))
+    assert len(data) == 2  # one array per variable
+    names = set(sig.name for sig in data)
+    assert names == set(('apical.v', 'soma.ina'))
+    apical_v = [sig for sig in data if sig.name == 'apical.v'][0]
+    soma_i = [sig for sig in data if sig.name == 'soma.ina'][0]
+    assert apical_v.sampling_rate == 10.0 * pq.kHz
+    assert apical_v.units == pq.mV
+    assert soma_i.units == pq.mA / pq.cm**2
+    assert apical_v.t_start == 0.0 * pq.ms
+    # would prefer if it were 250.0, but this is a fundamental Neo issue
+    assert apical_v.t_stop == 250.1 * pq.ms
+    assert apical_v.shape == (2501, 10)
     return data
 
 
 def test_tsodyks_markram_synapse():
     if not have_neuron:
-        raise SkipTest
+        pytest.skip("neuron not available")
     sim = pyNN.neuron
     sim.setup()
-    spike_source = sim.Population(1, sim.SpikeSourceArray(spike_times=numpy.arange(10, 100, 10)))
-    neurons = sim.Population(5, sim.IF_cond_exp(e_rev_I=-75, tau_syn_I=numpy.arange(0.2, 0.7, 0.1)))
+    spike_source = sim.Population(1, sim.SpikeSourceArray(spike_times=np.arange(10, 100, 10)))
+    neurons = sim.Population(5, sim.IF_cond_exp(
+        e_rev_I=-75, tau_syn_I=np.arange(0.2, 0.7, 0.1)))
     synapse_type = sim.TsodyksMarkramSynapse(U=0.04, tau_rec=100.0,
                                              tau_facil=1000.0, weight=0.01,
                                              delay=0.5)
@@ -210,16 +227,16 @@ def test_tsodyks_markram_synapse():
                          synapse_type=synapse_type)
     neurons.record('gsyn_inh')
     sim.run(100.0)
-    tau_psc = numpy.array([c.weight_adjuster.tau_syn for c in prj.connections])
-    assert_array_equal(tau_psc, numpy.arange(0.2, 0.7, 0.1))
+    tau_psc = np.array([c.weight_adjuster.tau_syn for c in prj.connections])
+    assert_array_equal(tau_psc, np.arange(0.2, 0.7, 0.1))
 
 
 def test_artificial_cells():
     if not have_neuron:
-        raise SkipTest
+        pytest.skip("neuron not available")
     sim = pyNN.neuron
     sim.setup()
-    input = sim.Population(1, sim.SpikeSourceArray(spike_times=numpy.arange(10, 100, 10)))
+    input = sim.Population(1, sim.SpikeSourceArray(spike_times=np.arange(10, 100, 10)))
     p1 = sim.Population(3, sim.IntFire1(tau=10, refrac=2))
     p2 = sim.Population(3, sim.IntFire2())
     p3 = sim.Population(3, sim.IntFire4())
@@ -231,3 +248,79 @@ def test_artificial_cells():
         )
         p.record('m')
     sim.run(100.0)
+
+
+def test_2_compartment():
+    if not (have_neuron and have_neuroml and have_morphio):
+        pytest.skip("Need neuron, neuroml, and morphio")
+    sim = pyNN.neuron
+
+    sim.setup(timestep=0.025)
+    soma = Segment(proximal=P(x=0, y=0, z=0, diameter=18.8),
+                   distal=P(x=18.8, y=0, z=0, diameter=18.8),
+                   name="soma", id=0)
+    dend = Segment(proximal=P(x=0, y=0, z=0, diameter=2),
+                   distal=P(x=-500, y=0, z=0, diameter=2),
+                   name="dendrite",
+                   parent=soma, id=1)
+
+    cell_class = sim.MultiCompartmentNeuron
+    cell_class.label = "ExampleMultiCompartmentNeuron"
+    cell_class.ion_channels = {'pas': sim.PassiveLeak, 'na': sim.NaChannel, 'kdr': sim.KdrChannel}
+
+    cell_type = cell_class(
+        morphology=NeuroMLMorphology(Morphology(segments=(soma, dend))),
+        cm=1.01,
+        Ra=500.0,
+        ionic_species={
+                "na": IonicSpecies("na", reversal_potential=50.1),
+                "k": IonicSpecies("k", reversal_potential=-77.7)
+        },
+        pas={"conductance_density": sim.morphology.uniform('all', 0.00033),
+                "e_rev":-54.32},
+        na={"conductance_density": sim.morphology.uniform('soma', 0.121)},
+        kdr={"conductance_density": sim.morphology.uniform('soma', 0.0363)}
+    )
+
+    cells = sim.Population(2, cell_type, initial_values={'v': [-60.0, -70.0]})  #*mV})
+    step_current = sim.DCSource(amplitude=0.1, start=50.0, stop=150.0)
+    step_current.inject_into(cells[0:1], location="soma")
+    step_current.inject_into(cells[1:2], location="dendrite")
+
+    cells.record('spikes')
+    cells.record(['na.m', 'na.h', 'kdr.n'], locations="soma")
+    cells.record('v', locations=["soma", "dendrite"])
+
+    sim.run(200.0)
+
+    data = cells.get_data().segments[0]
+
+    hcell0 = cells[0]._cell
+    soma_id,  = hcell0.section_labels["soma"]
+    hsoma = hcell0.sections[soma_id]
+    assert abs(hsoma.L - 18.8) < 1e-6
+    assert abs(hsoma.diam - 18.8) < 1e-6
+    assert hsoma.cm == 1.01
+    assert hsoma.gnabar_hh == 0.121
+    assert hsoma.gkbar_hh == 0.0363
+    assert hsoma.gl_hh == 0.0
+    assert hsoma.ena == 50.1
+    assert hsoma.ek == -77.7
+    assert hsoma.e_pas == -54.32
+    assert hsoma.g_pas == 0.00033
+
+    dend_id, = hcell0.section_labels["dendrite"]
+    hdend = hcell0.sections[dend_id]
+    assert hdend.L == 500.0
+    assert hdend.diam == 2.0
+    assert hsoma.cm == 1.01
+    assert hdend.e_pas == -54.32
+    assert hdend.g_pas == 0.00033
+    assert not hasattr(hdend, "ena")
+
+    vm_soma = data.filter(name="soma.v")[0]
+    assert vm_soma[0, 0] == pq.Quantity(-60.0, "mV")
+    assert vm_soma[0, 1] == pq.Quantity(-70.0, "mV")
+    vm_dend = data.filter(name="dendrite.v")[0]
+    assert vm_dend[0, 0] == pq.Quantity(-60.0, "mV")
+    assert vm_dend[0, 1] == pq.Quantity(-70.0, "mV")

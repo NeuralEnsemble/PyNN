@@ -1,15 +1,16 @@
+# -*- coding: utf-8 -*-
 """
 Definition of NativeCellType class for NEST.
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
 import warnings
 import numpy as np
 import nest
-from pyNN.models import BaseCellType
-from pyNN.parameters import Sequence
+from ..models import BaseCellType
+from ..parameters import Sequence
 from . import conversion
 
 UNITS_MAP = {
@@ -24,23 +25,26 @@ def get_defaults(model_name):
     valid_types = (int, float, Sequence, np.ndarray)
     defaults = nest.GetDefaults(model_name)
     variables = defaults.get('recordables', [])
-    ignore = ['archiver_length', 'available', 'Ca', 'capacity', 'elementsize',
-              'frozen', 'instantiations', 'local', 'model', 'needs_prelim_update',
-              'recordables', 'state', 't_spike', 'tau_minus', 'tau_minus_triplet',
-              'thread', 'vp', 'receptor_types', 'events', 'global_id',
-              'element_type', 'type', 'type_id', 'has_connections', 'n_synapses',
-              'thread_local_id', 'node_uses_wfr', 'supports_precise_spikes',
-              'synaptic_elements', 'y_0', 'y_1', 'allow_offgrid_spikes', 'shift_now_spikes', 'post_trace']
+    ignore = ['allow_offgrid_spikes', 'archiver_length', 'available', 'Ca',
+              'capacity', 'elementsize', 'element_type', 'events', 'frozen',
+              'global_id', 'has_connections', 'instantiations', 'local',
+              'model', 'model_id', 'needs_prelim_update', 'node_uses_wfr',
+              'n_synapses', 'post_trace', 'receptor_types', 'recordables',
+              'shift_now_spikes', 'state', 'supports_precise_spikes',
+              'synaptic_elements', 'thread', 'thread_local_id', 'type',
+              'type_id', 't_spike', 'tau_minus', 'tau_minus_triplet', 'vp',
+              'y_0', 'y_1']
     default_params = {}
     default_initial_values = {}
     for name, value in defaults.items():
         if name in variables:
             default_initial_values[name] = value
-        elif name not in ignore:
+        elif name not in ignore and not name.startswith('__'):
             if isinstance(value, valid_types):
                 default_params[name] = conversion.make_pynn_compatible(value)
             else:
-                warnings.warn("Ignoring parameter '%s' since PyNN does not support %s" % (name, type(value)))
+                warnings.warn("Ignoring default NEST parameter '%s' since PyNN parameteres cannot be of type %s" %
+                              (name, type(value)))
     return default_params, default_initial_values
 
 
@@ -49,7 +53,7 @@ def get_receptor_types(model_name):
 
 
 def get_recordables(model_name):
-    return [sl.name for sl in nest.GetDefaults(model_name).get("recordables", [])]
+    return list(nest.GetDefaults(model_name).get("recordables", []))
 
 
 def native_cell_type(model_name):
@@ -60,7 +64,7 @@ def native_cell_type(model_name):
     default_parameters, default_initial_values = get_defaults(model_name)
     receptor_types = get_receptor_types(model_name)
     recordable = get_recordables(model_name) + ['spikes']
-    element_type = nest.GetDefaults(model_name, 'element_type').name
+    element_type = nest.GetDefaults(model_name, 'element_type')
     return type(model_name,
                 (NativeCellType,),
                 {'nest_model': model_name,

@@ -1,14 +1,8 @@
-try:
-    import unittest2 as unittest
-except ImportError:
-    import unittest
+import unittest
 
 from pyNN import common, errors, random, standardmodels, space, descriptions
-import numpy
-try:
-    from unittest.mock import Mock
-except ImportError:
-    from mock import Mock
+import numpy as np
+from unittest.mock import Mock
 import os.path
 
 

@@ -1,4 +1,4 @@
-from pyNN import common
+from .. import common
 
 name = "MockSimulator"
 
@@ -40,5 +40,6 @@ class State(common.control.BaseState):
         self.t = 0
         self.t_start = 0
         self.segment_counter += 1
+
 
 state = State()

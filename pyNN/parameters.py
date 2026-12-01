@@ -1,22 +1,16 @@
 """
 Parameter set handling
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
-try:  # Python 2
-    basestring
-    long
-except NameError:  # Python 3
-    basestring = str
-    long = int
-import numpy
-import collections
-from pyNN.core import is_listlike
-from pyNN import errors
-from pyNN.random import RandomDistribution, NativeRNG
+from collections.abc import Sized
+import numpy as np
 from lazyarray import larray, partial_shape
+from .core import is_listlike
+from . import errors
+from .random import RandomDistribution, NativeRNG
 
 
 class LazyArray(larray):
@@ -34,7 +28,7 @@ class LazyArray(larray):
 
     Arguments:
         `value`:
-            may be an int, long, float, bool, NumPy array, iterator, generator
+            may be an int, float, bool, NumPy array, iterator, generator
             or a function, `f(i)` or `f(i,j)`, depending on the dimensions of
             the array. `f(i,j)` should return a single number when `i` and `j`
             are integers, and a 1D array when either `i` or `j` or both is a
@@ -49,23 +43,25 @@ class LazyArray(larray):
     # the plan is ultimately to move everything to lazyarray
 
     def __init__(self, value, shape=None, dtype=None):
-        if isinstance(value, basestring):
-            errmsg = "Value should be a string expressing a function of d. "
+        if isinstance(value, str):
+            err_msg = "Value should be a string expressing a function of d. "
             try:
                 value = eval("lambda d: %s" % value)
             except SyntaxError:
-                raise errors.InvalidParameterValueError(errmsg + "Incorrect syntax.")
+                raise errors.InvalidParameterValueError(err_msg + "Incorrect syntax.")
             try:
                 value(0.0)
             except NameError as err:
-                raise errors.InvalidParameterValueError(errmsg + str(err))
+                raise errors.InvalidParameterValueError(err_msg + str(err))
         super(LazyArray, self).__init__(value, shape, dtype)
 
     def __setitem__(self, addr, new_value):
         self.check_bounds(addr)
-        if (self.is_homogeneous
-            and isinstance(new_value, (int, long, float, bool))
-            and self.evaluate(simplify=True) == new_value):
+        if (
+            self.is_homogeneous
+            and isinstance(new_value, (int, float, bool))
+            and self.evaluate(simplify=True) == new_value
+        ):
             pass
         else:
             self.base_value = self.evaluate()
@@ -79,16 +75,17 @@ class LazyArray(larray):
 
         `mask`: either `None` or a boolean array indicating which columns should be included.
         """
-        column_indices = numpy.arange(self.ncols)
+        column_indices = np.arange(self.ncols)
         if mask is not None:
-            assert len(mask) == self.ncols
+            if not isinstance(mask, slice):
+                assert len(mask) == self.ncols
             column_indices = column_indices[mask]
         if isinstance(self.base_value, RandomDistribution) and self.base_value.rng.parallel_safe:
             if mask is None:
                 for j in column_indices:
                     yield self._partially_evaluate((slice(None), j), simplify=True)
             else:
-                column_indices = numpy.arange(self.ncols)
+                column_indices = np.arange(self.ncols)
                 for j, local in zip(column_indices, mask):
                     col = self._partially_evaluate((slice(None), j), simplify=True)
                     if local:
@@ -96,6 +93,28 @@ class LazyArray(larray):
         else:
             for j in column_indices:
                 yield self._partially_evaluate((slice(None), j), simplify=True)
+
+    def _apply_operations(self, x, addr=None, simplify=False):
+        # todo: move this modified version back into lazyarray
+        for f, arg in self.operations:
+            if arg is None:
+                x = f(x)
+            elif isinstance(arg, larray):
+                if addr is None:
+                    x = f(x, arg.evaluate(simplify=simplify))
+                else:
+                    x = f(x, arg._partially_evaluate(addr, simplify=simplify))
+
+            else:
+                try:
+                    x = f(x, arg)
+                except TypeError:
+                    assert isinstance(x, np.ndarray)
+                    if x.dtype == np.dtype('O'):
+                        x = np.array([f(xi, arg) for xi in x])
+                    else:
+                        raise
+        return x
 
 
 class ArrayParameter(object):
@@ -116,18 +135,22 @@ class ArrayParameter(object):
     def __init__(self, value):
         if isinstance(value, ArrayParameter):
             self.value = value.value
-        elif isinstance(value, numpy.ndarray):
+        elif isinstance(value, np.ndarray):
             # dont overwrite dtype of int arrays
             self.value = value
         else:
-            self.value = numpy.array(value, float)
+            self.value = np.array(value, float)
 
     # def __len__(self):
-    #     This must not be defined, otherwise ArrayParameter is insufficiently different from NumPy array
+    #     This must not be defined, otherwise ArrayParameter is insufficiently different
+    #     from NumPy array
 
     def max(self):
         """Return the maximum value."""
         return self.value.max()
+
+    def __getitem__(self, item):
+        return self.value[item]
 
     def __add__(self, val):
         """
@@ -139,7 +162,8 @@ class ArrayParameter(object):
         element `i` of val.
         """
         if hasattr(val, '__len__'):
-            return numpy.array([self.__class__(self.value + x) for x in val], dtype=self.__class__)  # reshape if necessary?
+            # reshape if necessary?
+            return np.array([self.__class__(self.value + x) for x in val], dtype=self.__class__)
         else:
             return self.__class__(self.value + val)
 
@@ -153,7 +177,8 @@ class ArrayParameter(object):
         element `i` of val subtracted from it.
         """
         if hasattr(val, '__len__'):
-            return numpy.array([self.__class__(self.value - x) for x in val], dtype=self.__class__)  # reshape if necessary?
+            # reshape if necessary?
+            return np.array([self.__class__(self.value - x) for x in val], dtype=self.__class__)
         else:
             return self.__class__(self.value - val)
 
@@ -166,8 +191,10 @@ class ArrayParameter(object):
         objects, where ArrayParameter `i` is the original ArrayParameter multiplied by
         element `i` of `val`.
         """
-        if hasattr(val, '__len__'):
-            return numpy.array([self.__class__(self.value * x) for x in val], dtype=self.__class__)  # reshape if necessary?
+        if hasattr(val, '__len__') and not (hasattr(val, "shape") and len(val.shape) == 0):
+            # the second condition weeds out 0-dimensional arrays, like Brian units.
+            # reshape if necessary?
+            return np.array([self.__class__(self.value * x) for x in val], dtype=self.__class__)
         else:
             return self.__class__(self.value * val)
 
@@ -183,17 +210,22 @@ class ArrayParameter(object):
         element `i` of `val`.
         """
         if hasattr(val, '__len__'):
-            return numpy.array([self.__class__(self.value / x) for x in val], dtype=self.__class__)  # reshape if necessary?
+            # reshape if necessary?
+            return np.array([self.__class__(self.value / x) for x in val], dtype=self.__class__)
         else:
             return self.__class__(self.value / val)
 
-    __truediv__ = __div__  # Python 3
+    __truediv__ = __div__
 
     def __eq__(self, other):
         if isinstance(other, ArrayParameter):
             return self.value.size == other.value.size and (self.value == other.value).all()
-        elif isinstance(other, numpy.ndarray) and other.size > 0 and isinstance(other[0], ArrayParameter):
-            return numpy.array([(self == seq).all() for seq in other])
+        elif (
+            isinstance(other, np.ndarray)
+            and other.size > 0
+            and isinstance(other[0], ArrayParameter)
+        ):
+            return np.array([(self == seq).all() for seq in other])
         else:
             return False
 
@@ -239,6 +271,7 @@ class ParameterSpace(object):
 
     .. _`lazy array`: https://lazyarray.readthedocs.org/
     """
+
     def __init__(self, parameters, schema=None, shape=None, component=None):
         """
 
@@ -269,10 +302,7 @@ class ParameterSpace(object):
 
         Note that the values will all be :class:`LazyArray` objects.
         """
-        if hasattr(self._parameters, "iteritems"):
-            return self._parameters.iteritems()
-        else:
-            return self._parameters.items()
+        return self._parameters.items()
 
     def __repr__(self):
         return "<ParameterSpace %s, shape=%s>" % (", ".join(self.keys()), self.shape)
@@ -286,44 +316,70 @@ class ParameterSpace(object):
         If the :class:`ParameterSpace` has a schema, the keys and the data types
         of the values will be checked against the schema.
         """
-        if self.schema:
-            for name, value in parameters.items():
-                try:
-                    expected_dtype = self.schema[name]
-                except KeyError:
-                    if self.component:
-                        model_name = self.component.__name__
-                    else:
-                        model_name = 'unknown'
-                    raise errors.NonExistentParameterError(name,
-                                                           model_name,
-                                                           valid_parameter_names=self.schema.keys())
-                if issubclass(expected_dtype, ArrayParameter) and isinstance(value, collections.Sized):
-                    if len(value) == 0:
-                        value = ArrayParameter([])
-                    elif not isinstance(value[0], ArrayParameter):  # may be a more generic way to do it, but for now this special-casing seems like the most robust approach
-                        if isinstance(value[0], collections.Sized):  # e.g. list of tuples
-                            value = type(value)([ArrayParameter(x) for x in value])
-                        else:
-                            value = ArrayParameter(value)
-                try:
-                    self._parameters[name] = LazyArray(value, shape=self._shape,
-                                                       dtype=expected_dtype)
-                except (TypeError, errors.InvalidParameterValueError):
-                    raise errors.InvalidParameterValueError("For parameter %s expected %s, got %s" % (name, expected_dtype, type(value)))
-                except ValueError as err:
-                    raise errors.InvalidDimensionsError(err)  # maybe put the more specific error classes into lazyarray
-        else:
-            for name, value in parameters.items():
-                self._parameters[name] = LazyArray(value, shape=self._shape)
+        for name, value in parameters.items():
+            self.__setitem__(name, value)
 
     def __getitem__(self, name):
         """x.__getitem__(y) <==> x[y]"""
         return self._parameters[name]
 
     def __setitem__(self, name, value):
-        # need to add check against schema
-        self._parameters[name] = value
+        if self.schema and name in self.schema:
+            if isinstance(self.schema[name], dict):
+                self._setitem_subspace(name, value)
+            else:
+                self._setitem_value(name, value)
+        else:
+            if isinstance(value, (dict, ParameterSpace)):
+                self._setitem_subspace(name, value)
+            else:
+                self._setitem_value(name, value)
+
+    def _setitem_value(self, name, value):
+        if self.schema:
+            try:
+                expected_dtype = self.schema[name]
+            except KeyError:
+                if self.component:
+                    model_name = self.component.__name__
+                else:
+                    model_name = 'unknown'
+                raise errors.NonExistentParameterError(
+                        name,
+                        model_name,
+                        valid_parameter_names=self.schema.keys())
+            if issubclass(expected_dtype, ArrayParameter) and isinstance(value, Sized):
+                if len(value) == 0:
+                    value = expected_dtype([])
+                elif not isinstance(value[0], ArrayParameter):
+                    # may be a more generic way to do it, but for now this special-casing
+                    # seems like the most robust approach
+                    if isinstance(value[0], Sized):  # e.g. list of tuples
+                        value = type(value)([expected_dtype(x) for x in value])
+                    else:
+                        value = expected_dtype(value)
+            try:
+                self._parameters[name] = LazyArray(value, shape=self._shape,
+                                                   dtype=expected_dtype)
+            except (TypeError, errors.InvalidParameterValueError):
+                raise errors.InvalidParameterValueError(
+                    f"For parameter {name} expected {expected_dtype}, got {type(value)}")
+            except ValueError as err:
+                # maybe put the more specific error classes into lazyarray
+                raise errors.InvalidDimensionsError(err)
+        else:
+            self._parameters[name] = LazyArray(value, shape=self._shape)
+
+    def _setitem_subspace(self, name, value):
+        if isinstance(value, dict):
+            self._parameters[name] = ParameterSpace(
+                value,
+                schema=self.schema.get(name, None) if self.schema else None,
+                shape=self.shape
+            )
+        else:
+            # todo: check and/or pass on schema to child
+            self._parameters[name] = value
 
     def pop(self, name, d=None):
         """
@@ -351,16 +407,32 @@ class ParameterSpace(object):
             raise Exception("Must set shape of parameter space before evaluating")
         if mask is None:
             for name, value in self._parameters.items():
-                self._parameters[name] = value.evaluate(simplify=simplify)
+                if isinstance(value, ParameterSpace):
+                    self._parameters[name].evaluate(mask, simplify)
+                else:
+                    self._parameters[name] = value.evaluate(simplify=simplify)
             self._evaluated_shape = self._shape
         else:
             for name, value in self._parameters.items():
-                if isinstance(value.base_value, RandomDistribution) and value.base_value.rng.parallel_safe:
-                    value = value.evaluate()  # can't partially evaluate if using parallel safe
-                self._parameters[name] = value[mask]
+                if isinstance(value, ParameterSpace):
+                    self._parameters[name].evaluate(mask, simplify)
+                else:
+                    try:
+                        if (
+                            isinstance(value.base_value, RandomDistribution)
+                            and value.base_value.rng.parallel_safe
+                        ):
+                            value = value.evaluate()[mask]  # can't partially evaluate if using parallel safe
+                        else:
+                            value = value._partially_evaluate(mask, simplify=simplify)
+                        self._parameters[name] = value
+                    except ValueError:
+                        raise errors.InvalidParameterValueError(
+                            f"{name} should not be of type {type(value)}")
             self._evaluated_shape = partial_shape(mask, self._shape)
         self._evaluated = True
         # should possibly update self.shape according to mask?
+        return self
 
     def as_dict(self):
         """
@@ -371,8 +443,11 @@ class ParameterSpace(object):
             raise Exception("Must call evaluate() method before calling ParameterSpace.as_dict()")
         D = {}
         for name, value in self._parameters.items():
-            D[name] = value
-            assert not isinstance(D[name], LazyArray)  # should all have been evaluated by now
+            if isinstance(value, ParameterSpace):
+                D[name] = value.as_dict()
+            else:
+                D[name] = value
+                assert not isinstance(D[name], LazyArray)  # should all have been evaluated by now
         return D
 
     def __iter__(self):
@@ -401,11 +476,19 @@ class ParameterSpace(object):
         for i in range(self._evaluated_shape[0]):
             D = {}
             for name, value in self._parameters.items():
-                if is_listlike(value):
-                    D[name] = value[i]
+                if isinstance(value, ParameterSpace):
+                    D[name] = {}
+                    for cname, cvalue in value.items():
+                        if is_listlike(cvalue):
+                            D[name][cname] = cvalue[i]
+                        else:
+                            D[name][cname] = cvalue
                 else:
-                    D[name] = value
-                assert not isinstance(D[name], LazyArray)  # should all have been evaluated by now
+                    if is_listlike(value):
+                        D[name] = value[i]
+                    else:
+                        D[name] = value
+                    assert not isinstance(D[name], LazyArray)  # should all have been evaluated by now
             yield D
 
     def columns(self):
@@ -425,7 +508,8 @@ class ParameterSpace(object):
                         D[name] = value[:, j]
                     else:
                         D[name] = value
-                    assert not isinstance(D[name], LazyArray)  # should all have been evaluated by now
+                    # should all have been evaluated by now
+                    assert not isinstance(D[name], LazyArray)
                 yield D
 
     def __eq__(self, other):
@@ -435,8 +519,10 @@ class ParameterSpace(object):
 
     @property
     def parallel_safe(self):
-        return any(isinstance(value.base_value, RandomDistribution) and value.base_value.rng.parallel_safe
-                   for value in self._parameters.values())
+        return any(
+            isinstance(value.base_value, RandomDistribution) and value.base_value.rng.parallel_safe
+            for value in self._parameters.values()
+        )
 
     @property
     def has_native_rngs(self):
@@ -451,7 +537,8 @@ class ParameterSpace(object):
         An iterator over those values contained in the PS that are
         derived from random distributions.
         """
-        return (value for value in self._parameters.values() if isinstance(value.base_value, RandomDistribution))
+        return (value for value in self._parameters.values()
+                if isinstance(value.base_value, RandomDistribution))
 
     def expand(self, new_shape, mask):
         """
@@ -461,11 +548,22 @@ class ParameterSpace(object):
         New array values are set to NaN.
         """
         for name, value in self._parameters.items():
-            if isinstance(value.base_value, numpy.ndarray):
-                new_base_value = numpy.ones(new_shape) * numpy.nan
+            if isinstance(value, ParameterSpace):
+                value.expand(new_shape, mask)
+            elif isinstance(value.base_value, np.ndarray):
+                new_base_value = np.ones(new_shape) * np.nan
                 new_base_value[mask] = value.base_value
                 self._parameters[name].base_value = new_base_value
         self.shape = new_shape
+
+    def flatten(self, with_prefix=True):
+        for name, value in self._parameters.copy().items():
+            if isinstance(value, ParameterSpace):
+                for cname, cvalue in value.items():
+                    if with_prefix:
+                        self._parameters["{}.{}".format(name, cname)] = cvalue
+                    else:
+                        self._parameters[cname] = cvalue
 
 
 def simplify(value):
@@ -473,7 +571,8 @@ def simplify(value):
     If `value` is a homogeneous array, return the single value that all elements
     share. Otherwise, pass the value through.
     """
-    if isinstance(value, numpy.ndarray):
+    if isinstance(value, np.ndarray) and len(value.shape) > 0:
+        #  latter condition is for Brian scalar quantities
         if (value == value[0]).all():
             return value[0]
         else:
@@ -481,7 +580,21 @@ def simplify(value):
     else:
         return value
     # alternative - need to benchmark
-    #if numpy.any(arr != arr[0]):
+    # if np.any(arr != arr[0]):
     #    return arr
-    #else:
+    # else:
     #    return arr[0]
+
+
+class IonicSpecies(object):
+    """Encapsulation of parameters for an ionic species"""
+
+    def __init__(self,
+                 ion_name,
+                 reversal_potential,
+                 internal_concentration=None,
+                 external_concentration=None):
+        self.ion_name = ion_name
+        self.reversal_potential = reversal_potential
+        self.internal_concentration = internal_concentration
+        self.external_concentration = external_concentration

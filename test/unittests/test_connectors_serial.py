@@ -1,19 +1,18 @@
 """
 Tests of the Connector classes, using the pyNN.mock backend.
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
-try:
-    import unittest2 as unittest
-except ImportError:
-    import unittest
+import unittest
 
 from pyNN import connectors, random, errors, space, recording
-import numpy
+import numpy as np
 from numpy import nan
 import os
+import shutil
+import tempfile
 import sys
 from numpy.testing import assert_array_equal, assert_array_almost_equal
 from .mocks import MockRNG, MockRNG2, MockRNG3
@@ -21,6 +20,20 @@ import pyNN.mock as sim
 
 
 orig_mpi_get_config = random.get_mpi_config
+
+
+class ScalarMaskConnector(connectors.MapConnector):
+    def __init__(self, value):
+        super().__init__()
+        self.value = value
+
+    def connect(self, projection):
+        def source_masks(mask=None):
+            count = projection.post.size if mask is None else np.count_nonzero(mask)
+            for _ in range(count):
+                yield self.value
+
+        self._standard_connect(projection, source_masks)
 
 
 def setUp():
@@ -51,6 +64,42 @@ class TestOneToOneConnector(unittest.TestCase):
                           (2, 2, 5.0, 0.5),
                           (3, 3, 5.0, 0.5),
                           (4, 4, 5.0, 0.5)])
+
+    def test_connect_single_neuron(self, sim=sim):
+        source = sim.Population(1, sim.IF_curr_exp())
+        target = sim.Population(1, sim.IF_curr_exp())
+        synapse = sim.StaticSynapse(weight=0.5, delay=0.5)
+
+        projection = sim.Projection(source, target, connectors.OneToOneConnector(), synapse)
+
+        self.assertEqual(projection.get(["weight", "delay"], format="list"),
+                         [(0, 0, 0.5, 0.5)])
+
+    def test_scalar_boolean_mask_selects_all_or_none(self, sim=sim):
+        source = sim.Population(3, sim.IF_curr_exp())
+        target = sim.Population(1, sim.IF_curr_exp())
+        synapse = sim.StaticSynapse(weight=0.5, delay=0.5)
+        cases = [
+            (True, [0, 1, 2]), (False, []),
+            (np.bool_(True), [0, 1, 2]), (np.bool_(False), []),
+            (np.array(True), [0, 1, 2]), (np.array(False), []),
+            (np.array([True, False, True]), [0, 2]),
+            (np.array([0], dtype=int), [0]),
+            (np.array([], dtype=int), []),
+        ]
+        for value, expected in cases:
+            with self.subTest(value=value, value_type=type(value)):
+                projection = sim.Projection(source, target, ScalarMaskConnector(value), synapse)
+                self.assertEqual([int(row[0]) for row in projection.get("weight", format="list")],
+                                 expected)
+
+    def test_scalar_boolean_mask_multiple_targets(self, sim=sim):
+        source = sim.Population(3, sim.IF_curr_exp())
+        target = sim.Population(2, sim.IF_curr_exp())
+        synapse = sim.StaticSynapse(weight=0.5, delay=0.5)
+        projection = sim.Projection(source, target, ScalarMaskConnector(np.bool_(True)), synapse)
+        actual = [(int(row[0]), int(row[1])) for row in projection.get("weight", format="list")]
+        self.assertEqual(actual, [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)])
 
     def test_connect_with_random_weights(self, sim=sim):
         rd = random.RandomDistribution('uniform', (0, 1), rng=MockRNG(delta=1.0))
@@ -101,18 +150,18 @@ class TestAllToAllConnector(unittest.TestCase):
                           (2, 4, 5.0, 0.5),
                           (3, 4, 5.0, 0.5)])
         assert_array_equal(prj.get('weight', format='array'),
-                           numpy.array([[5.0, 5.0, 5.0, 5.0, 5.0],
+                           np.array([[5.0, 5.0, 5.0, 5.0, 5.0],
                                         [5.0, 5.0, 5.0, 5.0, 5.0],
                                         [5.0, 5.0, 5.0, 5.0, 5.0],
                                         [5.0, 5.0, 5.0, 5.0, 5.0]]))
 
     def test_connect_with_array_weights(self, sim=sim):
         C = connectors.AllToAllConnector(safe=False)
-        syn = sim.StaticSynapse(weight=numpy.arange(0.0, 2.0, 0.1).reshape(4, 5), delay=0.5)
+        syn = sim.StaticSynapse(weight=np.arange(0.0, 2.0, 0.1).reshape(4, 5), delay=0.5)
         prj = sim.Projection(self.p1, self.p2, C, syn)
         assert_array_almost_equal(
-            numpy.array(prj.get(["weight", "delay"], format='list')),
-            numpy.array([
+            np.array(prj.get(["weight", "delay"], format='list')),
+            np.array([
                         (0, 0, 0.0, 0.5),
                         (1, 0, 0.5, 0.5),
                         (2, 0, 1.0, 0.5),
@@ -136,7 +185,7 @@ class TestAllToAllConnector(unittest.TestCase):
                         )
         )
         assert_array_almost_equal(prj.get('weight', format='array'),
-                                  numpy.array([[0.,  0.1,  0.2,  0.3,  0.4],
+                                  np.array([[0.,  0.1,  0.2,  0.3,  0.4],
                                                [0.5,  0.6,  0.7,  0.8,  0.9],
                                                [1.,  1.1,  1.2,  1.3,  1.4],
                                                [1.5,  1.6,  1.7,  1.8,  1.9]]),
@@ -171,7 +220,7 @@ class TestAllToAllConnector(unittest.TestCase):
                           (2, 4, 18.0, 0.5),
                           (3, 4, 19.0, 0.5)])
         assert_array_almost_equal(prj.get('weight', format='array'),
-                                  numpy.array([[0., 4.,  8., 12., 16.],
+                                  np.array([[0., 4.,  8., 12., 16.],
                                                [1., 5.,  9., 13., 17.],
                                                [2., 6., 10., 14., 18.],
                                                [3., 7., 11., 15., 19.]]),
@@ -247,7 +296,7 @@ class TestAllToAllConnector(unittest.TestCase):
 
     @unittest.skip('skipping this tests until I figure out how I want to refactor checks')
     def test_connect_with_list_delays_too_small(self, sim=sim):
-        delays = numpy.ones((self.p1.size, self.p2.size), float)
+        delays = np.ones((self.p1.size, self.p2.size), float)
         delays[2, 3] = sim.Projection._simulator.state.min_delay - 0.01
         syn = sim.StaticSynapse(weight=0.1, delay=delays)
         C = connectors.AllToAllConnector()
@@ -286,7 +335,7 @@ class TestFixedProbabilityConnector(unittest.TestCase):
 
     def test_connect_with_default_args_again(self, sim=sim):
         C = connectors.FixedProbabilityConnector(p_connect=0.5,
-                                                 rng=MockRNG2(1 - numpy.array([1, 0, 0, 1,
+                                                 rng=MockRNG2(1 - np.array([1, 0, 0, 1,
                                                                                0, 0, 0, 1,
                                                                                1, 1, 0, 0,
                                                                                1, 0, 1, 0,
@@ -299,7 +348,7 @@ class TestFixedProbabilityConnector(unittest.TestCase):
         # are created (0,0), (3,0), (3,1), (0,2), (1,2), (0,3), (2,3), (0,4), (1,4), (3,4)
         # (note that the outer loop is over post-synaptic cells (columns), the inner loop over pre-synaptic (rows))
         assert_array_almost_equal(prj.get('delay', format='array'),
-                                  numpy.array([[0.123,   nan, 0.123, 0.123, 0.123],
+                                  np.array([[0.123,   nan, 0.123, 0.123, 0.123],
                                                [nan,   nan, 0.123,   nan, 0.123],
                                                [nan,   nan,   nan, 0.123,   nan],
                                                [0.123, 0.123,   nan,   nan, 0.123]]),
@@ -350,7 +399,7 @@ class TestFixedProbabilityConnector(unittest.TestCase):
         syn = sim.StaticSynapse(weight=lambda d: 0.1 * d)
         prj = sim.Projection(self.p1, self.p2, C, syn)
         assert_array_almost_equal(prj.get(["weight", "delay"], format='array'),
-                                  numpy.array([
+                                  np.array([
                                       [[0., 0.1, 0.2, 0.3, nan],
                                        [0.1,  0., 0.1, 0.2, nan],
                                           [0.2, 0.1, 0.0, 0.1, nan],
@@ -371,7 +420,7 @@ class TestFixedProbabilityConnector(unittest.TestCase):
         # 20 possible connections. Due to the mock RNG, only the
         # first 9 are created (0,0), (1,0), (2,0), (3,0), (0,1), (1,1), (2,1), (3,1), (0,2)
         assert_array_almost_equal(prj.get(["weight", "delay"], format='array'),
-                                  numpy.array([
+                                  np.array([
                                       [[0., 0.1, 0.2, nan, nan],
                                        [0.1,  0., nan, nan, nan],
                                           [0.2, 0.1, nan, nan, nan],
@@ -388,7 +437,7 @@ class TestFixedProbabilityConnector(unittest.TestCase):
                                        rng=MockRNG(start=1.0, delta=0.2, parallel_safe=True))
         syn = sim.StaticSynapse(delay=rd)
         C = connectors.FixedProbabilityConnector(p_connect=0.5,
-                                                 rng=MockRNG2(1 - numpy.array([1, 0, 0, 1,
+                                                 rng=MockRNG2(1 - np.array([1, 0, 0, 1,
                                                                                0, 0, 0, 1,
                                                                                1, 1, 0, 0,
                                                                                1, 0, 1, 0,
@@ -399,7 +448,7 @@ class TestFixedProbabilityConnector(unittest.TestCase):
         # are created (0,0), (3,0), (3,1), (0,2), (1,2), (0,3), (2,3), (0,4), (1,4), (3,4)
         # (note that the outer loop is over post-synaptic cells (columns), the inner loop over pre-synaptic (rows))
         assert_array_almost_equal(prj.get('delay', format='array'),
-                                  numpy.array([[1.0,   nan,   1.6,   2.0,   2.4],
+                                  np.array([[1.0,   nan,   1.6,   2.0,   2.4],
                                                [nan,   nan,   1.8,   nan,   2.6],
                                                [nan,   nan,   nan,   2.2,   nan],
                                                [1.2,   1.4,   nan,   nan,   2.8]]),
@@ -518,6 +567,8 @@ class TestFromListConnector(unittest.TestCase):
 class TestFromFileConnector(unittest.TestCase):
 
     def setUp(self, sim=sim, **extra):
+        # a separate directory for each test, since tests may run in parallel
+        self.tmpdir = tempfile.mkdtemp()
         sim.setup(min_delay=0.123, **extra)
         self.p1 = sim.Population(4, sim.IF_cond_exp(), structure=space.Line())
         self.p2 = sim.Population(5, sim.HH_cond_exp(), structure=space.Line())
@@ -531,13 +582,11 @@ class TestFromFileConnector(unittest.TestCase):
 
     def tearDown(self, sim=sim):
         sim.end()
-        for path in ("test.connections", "test.connections.1", "test.connections.2"):
-            if os.path.exists(path):
-                os.remove(path)
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_connect_with_standard_text_file_not_distributed(self, sim=sim):
-        numpy.savetxt("test.connections", self.connection_list)
-        C = connectors.FromFileConnector("test.connections", distributed=False)
+        np.savetxt(os.path.join(self.tmpdir, "test.connections"), self.connection_list)
+        C = connectors.FromFileConnector(os.path.join(self.tmpdir, "test.connections"), distributed=False)
         syn = sim.StaticSynapse()
         prj = sim.Projection(self.p1, self.p2, C, syn)
         self.assertEqual(prj.get(["weight", "delay"], format='list'),
@@ -555,9 +604,9 @@ class TestFromFileConnector(unittest.TestCase):
             (2, 2, 0.4, 0.13, 130, 97),
             (0, 1, 0.5, 0.14, 140, 96),  # local
         ]
-        file = recording.files.StandardTextFile("test.connections.2", mode='wb')
+        file = recording.files.StandardTextFile(os.path.join(self.tmpdir, "test.connections.2"), mode='w')
         file.write(connection_list, {"columns": ["i", "j", "weight", "delay", "U", "tau_rec"]})
-        C = connectors.FromFileConnector("test.connections.2", distributed=False)
+        C = connectors.FromFileConnector(os.path.join(self.tmpdir, "test.connections.2"), distributed=False)
         syn = sim.TsodyksMarkramSynapse(tau_facil=88.8)
         prj = sim.Projection(self.p1, self.p2, C, syn)
         self.assertEqual(prj.get(["weight", "delay", "U", "tau_rec", "tau_facil"], format='list'),
@@ -843,7 +892,7 @@ class TestArrayConnector(unittest.TestCase):
         sim.end()
 
     def test_connect_with_scalar_weights_and_delays(self, sim=sim):
-        connections = numpy.array([
+        connections = np.array([
             [0, 1, 1, 0],
             [1, 1, 0, 1],
             [0, 0, 1, 0],
@@ -865,7 +914,7 @@ class TestArrayConnector(unittest.TestCase):
         rd_d = random.RandomDistribution('uniform', (0, 1), rng=MockRNG(
             start=1.0, delta=0.1, parallel_safe=True))
         syn = sim.StaticSynapse(weight=rd_w, delay=rd_d)
-        connections = numpy.array([
+        connections = np.array([
             [0, 1, 1, 0],
             [1, 1, 0, 1],
             [0, 0, 1, 0],
@@ -935,17 +984,17 @@ class TestIndexBasedProbabilityConnector(unittest.TestCase):
     class IndexBasedProbability(connectors.IndexBasedExpression):
 
         def __call__(self, i, j):
-            return numpy.array((i + j) % 3 == 0, dtype=float)
+            return np.array((i + j) % 3 == 0, dtype=float)
 
     class IndexBasedWeights(connectors.IndexBasedExpression):
 
         def __call__(self, i, j):
-            return numpy.array(i * j + 1, dtype=float)
+            return np.array(i * j + 1, dtype=float)
 
     class IndexBasedDelays(connectors.IndexBasedExpression):
 
         def __call__(self, i, j):
-            return numpy.array(i + j + 1, dtype=float)
+            return np.array(i + j + 1, dtype=float)
 
     def setUp(self, sim=sim, **extra):
         sim.setup(nmin_delay=0.123, **extra)
@@ -1047,70 +1096,6 @@ class TestIndexBasedProbabilityConnector(unittest.TestCase):
         #(1, 8, 1.0, 2.0),
         # (2, 8, 1.0, 2.0)])
 
-@unittest.skip('skipping these tests until I figure out how I want to refactor checks')
-class CheckTest(unittest.TestCase):
-
-    def setUp(self, sim=sim, **extra):
-        self.MIN_DELAY = 0.123
-        sim.setup(min_delay=0.123, **extra)
-
-    def test_check_weights_with_scalar(self, sim=sim):
-        self.assertEqual(4.3, connectors.check_weights(4.3, 'excitatory', is_conductance=True))
-        self.assertEqual(4.3, connectors.check_weights(4.3, 'excitatory', is_conductance=False))
-        self.assertEqual(4.3, connectors.check_weights(4.3, 'inhibitory', is_conductance=True))
-        self.assertEqual(-4.3, connectors.check_weights(-4.3, 'inhibitory', is_conductance=False))
-        self.assertEqual(connectors.DEFAULT_WEIGHT, connectors.check_weights(
-            None, 'excitatory', is_conductance=True))
-        self.assertRaises(errors.ConnectionError, connectors.check_weights,
-                          4.3, 'inhibitory', is_conductance=False)
-        self.assertRaises(errors.ConnectionError, connectors.check_weights, -
-                          4.3, 'inhibitory', is_conductance=True)
-        self.assertRaises(errors.ConnectionError, connectors.check_weights, -
-                          4.3, 'excitatory', is_conductance=True)
-        self.assertRaises(errors.ConnectionError, connectors.check_weights, -
-                          4.3, 'excitatory', is_conductance=False)
-
-    def test_check_weights_with_array(self, sim=sim):
-        w = numpy.arange(10)
-        assert_array_equal(w, connectors.check_weights(w, 'excitatory', is_conductance=True))
-        assert_array_equal(w, connectors.check_weights(w, 'excitatory', is_conductance=False))
-        assert_array_equal(w, connectors.check_weights(w, 'inhibitory', is_conductance=True))
-        self.assertRaises(errors.ConnectionError, connectors.check_weights,
-                          w, 'inhibitory', is_conductance=False)
-        w = numpy.arange(-10, 0)
-        assert_array_equal(w, connectors.check_weights(w, 'inhibitory', is_conductance=False))
-        self.assertRaises(errors.ConnectionError, connectors.check_weights,
-                          w, 'inhibitory', is_conductance=True)
-        self.assertRaises(errors.ConnectionError, connectors.check_weights,
-                          w, 'excitatory', is_conductance=True)
-        self.assertRaises(errors.ConnectionError, connectors.check_weights,
-                          w, 'excitatory', is_conductance=False)
-        w = numpy.arange(-5, 5)
-        self.assertRaises(errors.ConnectionError, connectors.check_weights,
-                          w, 'excitatory', is_conductance=True)
-        self.assertRaises(errors.ConnectionError, connectors.check_weights,
-                          w, 'excitatory', is_conductance=False)
-        self.assertRaises(errors.ConnectionError, connectors.check_weights,
-                          w, 'inhibitory', is_conductance=True)
-        self.assertRaises(errors.ConnectionError, connectors.check_weights,
-                          w, 'inhibitory', is_conductance=False)
-
-    def test_check_weights_with_invalid_value(self, sim=sim):
-        self.assertRaises(errors.ConnectionError, connectors.check_weights,
-                          "butterflies", 'excitatory', is_conductance=True)
-
-    def test_check_weight_is_conductance_is_None(self, sim=sim):
-        # need to check that a log message was created
-        self.assertEqual(4.3, connectors.check_weights(4.3, 'excitatory', is_conductance=None))
-
-    def test_check_delay(self, sim=sim):
-        self.assertEqual(connectors.check_delays(2 * self.MIN_DELAY,
-                                                 self.MIN_DELAY, 1e99), 2 * self.MIN_DELAY)
-        self.assertRaises(errors.ConnectionError, connectors.check_delays,
-                          0.5 * self.MIN_DELAY, self.MIN_DELAY, 1e99)
-        self.assertRaises(errors.ConnectionError, connectors.check_delays,
-                          3.0, self.MIN_DELAY, 2.0)
-
 
 class TestFixedTotalNumberConnector(unittest.TestCase):
 
@@ -1118,7 +1103,7 @@ class TestFixedTotalNumberConnector(unittest.TestCase):
         sim.setup(num_processes=1, rank=0, min_delay=0.123)
         self.p1 = sim.Population(4, sim.IF_cond_exp(), structure=space.Line())
         self.p2 = sim.Population(5, sim.HH_cond_exp(), structure=space.Line())
-        assert_array_equal(self.p2._mask_local, numpy.array([1, 1, 1, 1, 1], dtype=bool))
+        assert_array_equal(self.p2._mask_local, np.array([1, 1, 1, 1, 1], dtype=bool))
 
     def test_1(self):
         C = connectors.FixedTotalNumberConnector(n=12, rng=random.NumpyRNG())

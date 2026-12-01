@@ -3,27 +3,24 @@ Provides wrappers for several random number generators (RNGs), giving them all a
 common interface so that they can be used interchangeably in PyNN.
 
 Classes:
-    NumpyRNG           - uses the numpy.random.RandomState RNG
+    NumpyRNG           - uses the np.random.RandomState RNG
     GSLRNG             - uses the RNGs from the Gnu Scientific Library
     NativeRNG          - indicates to the simulator that it should use it's own,
                          built-in RNG
     RandomDistribution - produces random numbers from a specific distribution
 
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 
 """
 
 from copy import deepcopy
 import logging
-import numpy.random
-try:
-    reduce
-except NameError:
-    from functools import reduce
+from functools import reduce
 import operator
 import time
+import numpy as np
 
 try:
     import pygsl.rng
@@ -68,7 +65,7 @@ def get_mpi_config():
 class AbstractRNG(object):
     """Abstract class for wrapping random number generators. The idea is to be
     able to use either simulator-native rngs, which may be more efficient, or a
-    standard Python rng, e.g. a numpy.random.RandomState object, which would
+    standard Python rng, e.g. a np.random.RandomState object, which would
     allow the same random numbers to be used across different simulators, or
     simply to read externally-generated numbers from files."""
 
@@ -93,20 +90,20 @@ class AbstractRNG(object):
             * `n` is 0, return an empty array.
 
         If called with distribution=None, returns uniformly distributed floats in the range [0, 1)
-        
+
         If `mask` is provided, it should be a boolean or integer NumPy array,
         indicating that only a subset of the random numbers should be returned.
-        
+
         Example::
-            
+
             rng.next(5, mask=np.array([True, False, True, False, True]))
-            
+
         or::
-        
+
             rng.next(5, mask=np.array([0, 2, 4]))
-            
+
         will each return only three values.
-        
+
         If the rng is "parallel safe", an array of n values will be drawn from the rng,
         and the mask applied.
         If the rng is not parallel safe, the contents of the mask are disregarded, only its
@@ -133,72 +130,76 @@ class WrappedRNG(AbstractRNG):
             if parameters is None:
                 parameters = {"low": 0.0, "high": 1.0}
         if n == 0:
-            rarr = numpy.random.rand(0)  # We return an empty array
+            rarr = np.random.rand(0)  # We return an empty array
         elif n is None:
             rarr = self._next(distribution, 1, parameters)
         elif n > 0:
             if mask is not None:
-                assert isinstance(mask, numpy.ndarray)
-                if mask.dtype == numpy.bool:
+                assert isinstance(mask, np.ndarray)
+                if mask.dtype == bool:
                     if mask.size != n:
                         raise ValueError("boolean mask size must equal n")
                 if not self.parallel_safe:
-                    if mask.dtype == numpy.bool:
+                    if mask.dtype == bool:
                         n = mask.sum()
-                    elif mask.dtype == numpy.integer:
+                    elif mask.dtype == np.integer:
                         n = mask.size
             rarr = self._next(distribution, n, parameters)
         else:
             raise ValueError("The sample number must be positive")
-        if not isinstance(rarr, numpy.ndarray):
-            rarr = numpy.array(rarr)
+        if not isinstance(rarr, np.ndarray):
+            rarr = np.array(rarr)
         if self.parallel_safe and mask is not None:
-            rarr = rarr[mask]  # strip out the random numbers that should be used on other processors.
+            # strip out the random numbers that should be used on other processors.
+            rarr = rarr[mask]
         if n is None:
             return rarr[0]
         else:
             return rarr
     next.__doc__ = AbstractRNG.next.__doc__
 
-    def _clipped(self, gen, low=-numpy.inf, high=numpy.inf, size=None):
+    def _clipped(self, gen, low=-np.inf, high=np.inf, size=None):
         """ """
         res = gen(size)
         iterations = 0
-        errmsg = "Maximum number of redraws exceeded. Check the parameterization of your distribution."
+        err_msg = ("Maximum number of redraws exceeded. "
+                   "Check the parameterization of your distribution.")
         if size is None:
             while res < low or res > high:
-                # limit the number of iterations. Possibility of infinite loop, depending on parameters
+                # limit the number of iterations.
+                # Possibility of infinite loop, depending on parameters
                 if iterations > MAX_REDRAWS:
-                    raise Exception(errmsg)
+                    raise Exception(err_msg)
                 res = gen(size)
                 iterations += 1
         else:
-            idx = numpy.where((res > high) | (res < low))[0]
+            idx = np.where((res > high) | (res < low))[0]
             while idx.size > 0:
                 if iterations > MAX_REDRAWS:
-                    raise Exception(errmsg)
+                    raise Exception(err_msg)
                 redrawn = gen(idx.size)
                 res[idx] = redrawn
-                idx = idx[numpy.where((redrawn > high) | (redrawn < low))[0]]
+                idx = idx[np.where((redrawn > high) | (redrawn < low))[0]]
                 iterations += 1
         return res
 
     def describe(self):
         return "%s() with seed %s for MPI rank %d (MPI processes %d). %s parallel safe." % (
-            self.__class__.__name__, self.seed, self.mpi_rank, self.num_processes, self.parallel_safe and "Is" or "Not")
+            self.__class__.__name__, self.seed, self.mpi_rank, self.num_processes,
+            self.parallel_safe and "Is" or "Not")
 
 
 class NumpyRNG(WrappedRNG):
-    """Wrapper for the :class:`numpy.random.RandomState` class (Mersenne Twister PRNG)."""
+    """Wrapper for the :class:`np.random.RandomState` class (Mersenne Twister PRNG)."""
     translations = {
         'binomial':       ('binomial',     {'n': 'n', 'p': 'p'}),
         'gamma':          ('gamma',        {'k': 'shape', 'theta': 'scale'}),
         'exponential':    ('exponential',  {'beta': 'scale'}),
         'lognormal':      ('lognormal',    {'mu': 'mean', 'sigma': 'sigma'}),
         'normal':         ('normal',       {'mu': 'loc', 'sigma': 'scale'}),
-        'normal_clipped': ('normal_clipped', {'mu': 'mu', 'sigma': 'sigma', 'low': 'low', 'high': 'high'}),
+        'normal_clipped': ('normal_clipped', {'mu': 'mu', 'sigma': 'sigma', 'low': 'low', 'high': 'high'}),  # noqa:E501
         'normal_clipped_to_boundary':
-                          ('normal_clipped_to_boundary', {'mu': 'mu', 'sigma': 'sigma', 'low': 'low', 'high': 'high'}),
+                          ('normal_clipped_to_boundary', {'mu': 'mu', 'sigma': 'sigma', 'low': 'low', 'high': 'high'}),   # noqa:E501
         'poisson':        ('poisson',      {'lambda_': 'lam'}),
         'uniform':        ('uniform',      {'low': 'low', 'high': 'high'}),
         'uniform_int':    ('randint',      {'low': 'low', 'high': 'high'}),
@@ -207,7 +208,7 @@ class NumpyRNG(WrappedRNG):
 
     def __init__(self, seed=None, parallel_safe=True):
         WrappedRNG.__init__(self, seed, parallel_safe)
-        self.rng = numpy.random.RandomState()
+        self.rng = np.random.RandomState()
         if self.seed is not None:
             self.rng.seed(self.seed)
         else:
@@ -216,7 +217,7 @@ class NumpyRNG(WrappedRNG):
     def __getattr__(self, name):
         """
         This is to give the PyNN RNGs the same methods as the wrapped RNGs
-        (:class:`numpy.random.RandomState` or the GSL RNGs.)
+        (:class:`np.random.RandomState` or the GSL RNGs.)
         """
         return getattr(self.rng, name)
 
@@ -224,9 +225,10 @@ class NumpyRNG(WrappedRNG):
         # TODO: allow non-standardized distributions to pass through without translation
         distribution_np, parameter_map = self.translations[distribution]
         if set(parameters.keys()) != set(parameter_map.keys()):
-            # all parameters must be provided. We do not provide default values (this can be discussed).
-            errmsg = "Incorrect parameterization of random distribution. Expected %s, got %s."
-            raise KeyError(errmsg % (parameter_map.keys(), parameters.keys()))
+            # all parameters must be provided.
+            # We do not provide default values (this can be discussed).
+            err_msg = "Incorrect parameterization of random distribution. Expected %s, got %s."
+            raise KeyError(err_msg % (parameter_map.keys(), parameters.keys()))
         parameters_np = dict((parameter_map[k], v) for k, v in parameters.items())
         if hasattr(self, distribution_np):
             f_distr = getattr(self, distribution_np)
@@ -241,17 +243,18 @@ class NumpyRNG(WrappedRNG):
         obj.rng = deepcopy(self.rng)
         return obj
 
-    def normal_clipped(self, mu=0.0, sigma=1.0, low=-numpy.inf, high=numpy.inf, size=None):
+    def normal_clipped(self, mu=0.0, sigma=1.0, low=-np.inf, high=np.inf, size=None):
         """ """
         # not sure how well this works with parallel_safe, mask_local
-        gen = lambda n: self.rng.normal(loc=mu, scale=sigma, size=n)
+        def gen(n):
+            return self.rng.normal(loc=mu, scale=sigma, size=n)
         return self._clipped(gen, low=low, high=high, size=size)
 
-    def normal_clipped_to_boundary(self, mu=0.0, sigma=1.0, low=-numpy.inf, high=numpy.inf, size=None):
+    def normal_clipped_to_boundary(self, mu=0.0, sigma=1.0, low=-np.inf, high=np.inf, size=None):
         # Not recommended, used `normal_clipped` instead.
         # Provided because some models in the literature use this.
         res = self.rng.normal(loc=mu, scale=sigma, size=size)
-        return numpy.maximum(numpy.minimum(res, high), low)
+        return np.maximum(np.minimum(res, high), low)
 
 
 class GSLRNG(WrappedRNG):
@@ -262,7 +265,7 @@ class GSLRNG(WrappedRNG):
         'exponential':    ('exponential',    {'beta': 'mu'}),
         'lognormal':      ('lognormal',      {'mu': 'zeta', 'sigma': 'sigma'}),
         'normal':         ('normal',         {'mu': 'mu', 'sigma': 'sigma'}),
-        'normal_clipped': ('normal_clipped', {'mu': 'mu', 'sigma': 'sigma', 'low': 'low', 'high': 'high'}),
+        'normal_clipped': ('normal_clipped', {'mu': 'mu', 'sigma': 'sigma', 'low': 'low', 'high': 'high'}),  # noqa: E501
         'poisson':        ('poisson',        {'lambda_': 'mu'}),
         'uniform':        ('flat',           {'low': 'a', 'high': 'b'}),
         'uniform_int':    ('uniform_int',    {'low': 'low', 'high': 'high'}),
@@ -286,15 +289,17 @@ class GSLRNG(WrappedRNG):
     def _next(self, distribution, n, parameters):
         distribution_gsl, parameter_map = self.translations[distribution]
         if set(parameters.keys()) != set(parameter_map.keys()):
-            # all parameters must be provided. We do not provide default values (this can be discussed).
-            errmsg = "Incorrect parameterization of random distribution. Expected %s, got %s."
-            raise KeyError(errmsg % (parameter_map.keys(), parameters.keys()))
+            # all parameters must be provided.
+            # We do not provide default values (this can be discussed).
+            err_msg = "Incorrect parameterization of random distribution. Expected %s, got %s."
+            raise KeyError(err_msg % (parameter_map.keys(), parameters.keys()))
         parameters_gsl = dict((parameter_map[k], v) for k, v in parameters.items())
         if hasattr(self, distribution_gsl):
             f_distr = getattr(self, distribution_gsl)
         else:
             f_distr = getattr(self.rng, distribution_gsl)
-        # Has this been tested? If so, move most of _next to Wrapped RNG since there is almost complete overlap with NumpyRNG._next
+        # Has this been tested? If so, move most of _next to Wrapped RNG since there is almost
+        # complete overlap with NumpyRNG._next
         values = f_distr(size=n, **parameters_gsl)
         if n == 1:
             values = [values]  # to be consistent with NumpyRNG
@@ -311,9 +316,10 @@ class GSLRNG(WrappedRNG):
         """ """
         return mu + self.rng.gaussian(sigma, size)
 
-    def normal_clipped(self, mu=0.0, sigma=1.0, low=-numpy.inf, high=numpy.inf, size=None):
+    def normal_clipped(self, mu=0.0, sigma=1.0, low=-np.inf, high=np.inf, size=None):
         """ """
-        gen = lambda n: self.normal(mu, sigma, n)
+        def gen(n):
+            return self.normal(mu, sigma, n)
         return self._clipped(gen, low=low, high=high, size=size)
 
 # should add a wrapper for the built-in Python random module.
@@ -360,21 +366,21 @@ class RandomDistribution(object):
 
     Available distributions:
 
-    ==========================  ====================  ====================================================
+    ==========================  ====================  ===========================================
     Name                        Parameters            Comments
-    --------------------------  --------------------  ----------------------------------------------------
+    --------------------------  --------------------  -------------------------------------------
     binomial                    n, p
     gamma                       k, theta
     exponential                 beta
     lognormal                   mu, sigma
     normal                      mu, sigma
     normal_clipped              mu, sigma, low, high  Values outside (low, high) are redrawn
-    normal_clipped_to_boundary  mu, sigma, low, high  Values below/above low/high are set to low/high
-    poisson                     lambda_               Trailing underscore since lambda is a Python keyword
+    normal_clipped_to_boundary  mu, sigma, low, high  Values outside low/high are set to low/high
+    poisson                     lambda_               Underscore since lambda is a Python keyword
     uniform                     low, high
     uniform_int                 low, high
     vonmises                    mu, kappa
-    ==========================  ====================  ====================================================
+    ==========================  ====================  ===========================================
     """
 
     def __init__(self, distribution, parameters_pos=None, rng=None, **parameters_named):
@@ -386,7 +392,7 @@ class RandomDistribution(object):
         if rng:
             assert isinstance(rng, AbstractRNG), "rng must be a pyNN.random RNG object"
             self.rng = rng
-        else:  # use numpy.random.RandomState() by default
+        else:  # use np.random.RandomState() by default
             self.rng = NumpyRNG()  # should we provide a seed?
 
     def next(self, n=None, mask=None):
@@ -403,26 +409,30 @@ class RandomDistribution(object):
     def _resolve_parameters(self, positional, named):
         if positional is None:
             if set(named.keys()) != set(available_distributions[self.name]):
-                errmsg = "Incorrect parameterization of random distribution. Expected %s, got %s."
-                raise KeyError(errmsg % (available_distributions[self.name], tuple(named.keys())))
+                err_msg = "Incorrect parameterization of random distribution. Expected %s, got %s."
+                raise KeyError(err_msg % (available_distributions[self.name], tuple(named.keys())))
             return named
         elif len(named) == 0:
+            if isinstance(positional, dict):
+                raise TypeError("Positional parameters should be a tuple, not a dict")
             expected_parameter_names = available_distributions[self.name]
             if len(positional) != len(expected_parameter_names):
-                errmsg = "Incorrect number of parameters for random distribution. For %s received %s"
-                raise ValueError(errmsg % (expected_parameter_names, positional))
+                err_msg = ("Incorrect number of parameters for random distribution. "
+                           f"For {expected_parameter_names} received {positional}")
+                raise ValueError(err_msg)
             else:
-                return dict((name, value) for name, value in zip(expected_parameter_names, positional))
+                return dict((name, value)
+                            for name, value in zip(expected_parameter_names, positional))
         else:
             raise ValueError("Mixed positional and named parameters")
 
     def lazily_evaluate(self, mask=None, shape=None):
         """
         Generate an array of random numbers of the requested shape.
-        
+
         If a mask is given, produce only enough numbers to fill the
         region defined by the mask (hence 'lazily').
-        
+
         This method is called by the lazyarray `evaluate()` and
         `_partially_evaluate()` methods.
         """

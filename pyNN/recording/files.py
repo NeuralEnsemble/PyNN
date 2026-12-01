@@ -9,48 +9,30 @@ Classes:
     NumpyBinaryFile
     HDF5ArrayFile - requires PyTables
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 
 """
 
-import numpy
+import numpy as np
 import os
 import shutil
-try:
-    import cPickle as pickle
-except ImportError:
-    import pickle
+import pickle
 
 try:
     import tables
     have_hdf5 = True
 except ImportError:
     have_hdf5 = False
-from pyNN.core import iteritems
-
 
 DEFAULT_BUFFER_SIZE = 10000
 
 
-def _savetxt(filename, data, format, delimiter):
-    """
-    Due to the lack of savetxt in older versions of numpy
-    we provide a cut-down version of that function.
-    """
-    f = open(filename, 'w')
-    for row in data:
-        f.write(delimiter.join([format % val for val in row]) + '\n')
-    f.close()
-
-
 def savez(file, *args, **kwds):
-
-    __doc__ = numpy.savez.__doc__
     import zipfile
     from numpy.lib import format
 
-    if isinstance(file, basestring):
+    if isinstance(file, str):
         if not file.endswith('.npz'):
             file = file + '.npz'
 
@@ -61,18 +43,18 @@ def savez(file, *args, **kwds):
             raise ValueError("Cannot use un-named variables and keyword %s" % key)
         namedict[key] = val
 
-    zip = zipfile.ZipFile(file, mode="wb")
+    zip = zipfile.ZipFile(file, mode="w")
 
     # Place to write temporary .npy files
     #  before storing them in the zip. We need to path this to have a working
     # function in parallel !
     import tempfile
     direc = tempfile.mkdtemp()
-    for key, val in iteritems(namedict):
+    for key, val in namedict.items():
         fname = key + '.npy'
         filename = os.path.join(direc, fname)
         fid = open(filename, 'wb')
-        format.write_array(fid, numpy.asanyarray(val))
+        format.write_array(fid, np.asanyarray(val))
         fid.close()
         zip.write(filename, arcname=fname)
     zip.close()
@@ -149,22 +131,20 @@ class StandardTextFile(BaseFile):
     """
 
     def write(self, data, metadata):
-        __doc__ = BaseFile.write.__doc__
         self._check_open()
         # can we write to the file more than once? In this case, should use seek,tell
         # to always put the header information at the top?
         # write header
         header_lines = ["# %s = %s" % item for item in metadata.items()]
         header = "\n".join(header_lines) + '\n'
-        self.fileobj.write(header.encode('utf-8'))
+        self.fileobj.write(header)
         # write data
-        savetxt = getattr(numpy, 'savetxt', _savetxt)
-        savetxt(self.fileobj, data, fmt='%r', delimiter='\t')
+        np.savetxt(self.fileobj, data, delimiter='\t')
         self.fileobj.close()
 
     def read(self):
         self._check_open()
-        return numpy.loadtxt(self.fileobj)
+        return np.loadtxt(self.fileobj)
 
     def get_metadata(self):
         self._check_open()
@@ -192,19 +172,16 @@ class PickleFile(BaseFile):
     """
 
     def write(self, data, metadata):
-        __doc__ = BaseFile.write.__doc__
         self._check_open()
         pickle.dump((data, metadata), self.fileobj)
 
     def read(self):
-        __doc__ = BaseFile.read.__doc__
         self._check_open()
         data = pickle.load(self.fileobj)[0]
         self.fileobj.seek(0)
         return data
 
     def get_metadata(self):
-        __doc__ = BaseFile.get_metadata.__doc__
         self._check_open()
         metadata = pickle.load(self.fileobj)[1]
         self.fileobj.seek(0)
@@ -218,23 +195,20 @@ class NumpyBinaryFile(BaseFile):
     """
 
     def write(self, data, metadata):
-        __doc__ = BaseFile.write.__doc__
         self._check_open()
-        metadata_array = numpy.array(metadata.items(), dtype=(str, float))
+        metadata_array = np.array(list(metadata.items()), dtype=object)
         savez(self.fileobj, data=data, metadata=metadata_array)
 
     def read(self):
-        __doc__ = BaseFile.read.__doc__
         self._check_open()
-        data = numpy.load(self.fileobj)['data']
+        data = np.load(self.fileobj)['data']
         self.fileobj.seek(0)
         return data
 
     def get_metadata(self):
-        __doc__ = BaseFile.get_metadata.__doc__
         self._check_open()
         D = {}
-        for name, value in numpy.load(self.fileobj)['metadata']:
+        for name, value in np.load(self.fileobj, allow_pickle=True)['metadata']:
             try:
                 D[name] = eval(value)
             except Exception:
@@ -263,9 +237,7 @@ if have_hdf5:
                 self.fileobj = tables.openFile(filename, mode=mode, title=title)
                 self._new_pytables = False
 
-        # may not work with old versions of PyTables < 1.3, since they only support numarray, not numpy
         def write(self, data, metadata):
-            __doc__ = BaseFile.write.__doc__
             if len(data) > 0:
                 try:
                     if self._new_pytables:
@@ -273,17 +245,16 @@ if have_hdf5:
                     else:
                         node = self.fileobj.createArray(self.fileobj.root, "data", data)
                 except tables.HDF5ExtError as e:
-                    raise tables.HDF5ExtError("%s. data.shape=%s, metadata=%s" % (e, data.shape, metadata))
+                    raise tables.HDF5ExtError("%s. data.shape=%s, metadata=%s" %
+                                              (e, data.shape, metadata))
                 for name, value in metadata.items():
                     setattr(node.attrs, name, value)
                 self.fileobj.close()
 
         def read(self):
-            __doc__ = BaseFile.read.__doc__
             return self.fileobj.root.data.read()
 
         def get_metadata(self):
-            __doc__ = BaseFile.get_metadata.__doc__
             D = {}
             node = self.fileobj.root.data
             for name in node._v_attrs._f_list():

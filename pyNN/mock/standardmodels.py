@@ -1,12 +1,11 @@
-# encoding: utf-8
 """
 Standard cells for the mock module.
 
-:copyright: Copyright 2006-2019 by the PyNN team, see AUTHORS.
+:copyright: Copyright 2006-2026 by the PyNN team, see AUTHORS.
 :license: CeCILL, see LICENSE for details.
 """
 
-from pyNN.standardmodels import cells, synapses, electrodes, build_translations, StandardCurrentSource
+from ..standardmodels import cells, synapses, electrodes, build_translations
 from .simulator import state
 import logging
 
@@ -175,7 +174,7 @@ class EIF_cond_exp_isfa_ista(cells.EIF_cond_exp_isfa_ista):
 
 class Izhikevich(cells.Izhikevich):
     __doc__ = cells.Izhikevich.__doc__
-    
+
     translations = build_translations(
         ('a',        'a'),
         ('b',        'b'),
@@ -185,12 +184,11 @@ class Izhikevich(cells.Izhikevich):
     )
     standard_receptor_type = True
     receptor_scale = 1e-3  # synaptic weight is in mV, so need to undo usual weight scaling
-    
+
 
 class MockCurrentSource(object):
 
     def inject_into(self, cells):
-        __doc__ = StandardCurrentSource.inject_into.__doc__
         pass
 
 
@@ -264,7 +262,7 @@ class TsodyksMarkramSynapse(synapses.TsodyksMarkramSynapse):
         ('x0', 'X'),
         ('y0', 'Y')
     )
-    
+
     def _get_minimum_delay(self):
         d = state.min_delay
         if d == 'auto':
@@ -286,7 +284,7 @@ class STDPMechanism(synapses.STDPMechanism):
         if d == 'auto':
             d = state.dt
         return d
-    
+
 
 class AdditiveWeightDependence(synapses.AdditiveWeightDependence):
     __doc__ = synapses.AdditiveWeightDependence.__doc__
@@ -310,7 +308,9 @@ class MultiplicativeWeightDependence(synapses.MultiplicativeWeightDependence):
     )
 
 
-class AdditivePotentiationMultiplicativeDepression(synapses.AdditivePotentiationMultiplicativeDepression):
+class AdditivePotentiationMultiplicativeDepression(
+    synapses.AdditivePotentiationMultiplicativeDepression
+):
     __doc__ = synapses.AdditivePotentiationMultiplicativeDepression.__doc__
 
     translations = build_translations(

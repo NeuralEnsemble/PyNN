@@ -1,18 +1,17 @@
 from pyNN.standardmodels import build_translations, StandardModelType, \
     STDPWeightDependence, STDPTimingDependence
 from pyNN.standardmodels.synapses import StaticSynapse, STDPMechanism
+from pyNN.standardmodels.receptors import (
+    CurrExpPostSynapticResponse,
+    CondExpPostSynapticResponse,
+    CondAlphaPostSynapticResponse,
+    CondBetaPostSynapticResponse,
+)
 from pyNN import errors
 from pyNN.parameters import ParameterSpace
-from nose.tools import assert_equal, assert_raises
-try:
-    from unittest.mock import Mock
-except ImportError:
-    from mock import Mock
-try:
-    basestring
-except NameError:
-    basestring = str
-import numpy
+from unittest.mock import Mock
+import pytest
+import numpy as np
 
 
 def test_build_translations():
@@ -21,18 +20,19 @@ def test_build_translations():
         ('b', 'B', 1000.0),
         ('c', 'C', 'c + a', 'C - A')
     )
-    assert_equal(set(t.keys()), set(['a', 'b', 'c']))
-    assert_equal(set(t['a'].keys()),
-                 set(['translated_name', 'forward_transform', 'reverse_transform']))
-    assert_equal(t['a']['translated_name'], 'A')
-    assert_equal(t['a']['forward_transform'], 'a')
-    assert_equal(t['a']['reverse_transform'], 'A')
-    assert_equal(t['b']['translated_name'], 'B')
-    assert_equal(t['b']['forward_transform'], 'float(1000)*b')
-    assert_equal(t['b']['reverse_transform'], 'B/float(1000)')
-    assert_equal(t['c']['translated_name'], 'C')
-    assert_equal(t['c']['forward_transform'], 'c + a')
-    assert_equal(t['c']['reverse_transform'], 'C - A')
+    assert set(t.keys()) == set(['a', 'b', 'c'])
+    assert set(t['a'].keys()) == set(['translated_name', 'forward_transform', 'reverse_transform', 'type'])
+    assert t['a']['translated_name'] == 'A'
+    assert t['a']['forward_transform'] == 'a'
+    assert t['a']['reverse_transform'] == 'A'
+    assert t['b']['translated_name'] == 'B'
+    assert callable(t['b']['forward_transform'])
+    assert t['b']['forward_transform'](b=7) == 7000
+    assert callable(t['b']['reverse_transform'])
+    assert t['b']['reverse_transform'](B=7000) == 7
+    assert t['c']['translated_name'] == 'C'
+    assert t['c']['forward_transform'] == 'c + a'
+    assert t['c']['reverse_transform'] == 'C - A'
 
 
 def test_has_parameter():
@@ -46,7 +46,7 @@ def test_has_parameter():
 def test_get_parameter_names():
     M = StandardModelType
     M.default_parameters = {'a': 22.2, 'b': 33.3}
-    assert_equal(set(M.get_parameter_names()), set(['a', 'b']))
+    assert set(M.get_parameter_names()) == set(['a', 'b'])
 
 
 def test_instantiate():
@@ -58,7 +58,7 @@ def test_instantiate():
     M.default_parameters = {'a': 0.0, 'b': 0.0}
     P1 = {'a': 22.2, 'b': 33.3}
     m = M(**P1)
-    assert_equal(m.parameter_space._parameters, ParameterSpace(P1, None, None)._parameters)
+    assert m.parameter_space._parameters == ParameterSpace(P1, None, None)._parameters
     M.default_parameters = {}
 
 
@@ -79,8 +79,7 @@ def test_translate():
     m = M()
     native_parameters = m.translate(ParameterSpace(
         {'a': 23.4, 'b': 34.5, 'c': 45.6}, m.get_schema(), None))
-    assert_equal(_parameter_space_to_dict(native_parameters, 77),
-                 {'A': 23.4, 'B': 34500.0, 'C': 69.0})
+    assert _parameter_space_to_dict(native_parameters, 77) == {'A': 23.4, 'B': 34500.0, 'C': 69.0}
 
 
 def test_translate_with_invalid_transformation():
@@ -92,9 +91,8 @@ def test_translate_with_invalid_transformation():
     M.default_parameters = {'a': 22.2, 'b': 33.3}
     # really we should trap such errors in build_translations(), not in translate()
     m = M()
-    assert_raises(NameError,
-                  m.translate,
-                  ParameterSpace({'a': 23.4, 'b': 34.5}, m.get_schema(), None))
+    with pytest.raises(NameError):
+        m.translate(ParameterSpace({'a': 23.4, 'b': 34.5}, m.get_schema(), None))
 
 
 def test_translate_with_divide_by_zero_error():
@@ -106,9 +104,8 @@ def test_translate_with_divide_by_zero_error():
     )
     m = M()
     native_parameters = m.translate(ParameterSpace({'a': 23.4, 'b': 34.5}, m.get_schema(), 77))
-    assert_raises(ZeroDivisionError,
-                  native_parameters.evaluate,
-                  simplify=True)
+    with pytest.raises(ZeroDivisionError):
+        native_parameters.evaluate(simplify=True)
 
 
 def test_reverse_translate():
@@ -119,8 +116,10 @@ def test_reverse_translate():
         ('b', 'B', 1000.0),
         ('c', 'C', 'c + a', 'C - A'),
     )
-    assert_equal(_parameter_space_to_dict(M().reverse_translate(ParameterSpace({'A': 23.4, 'B': 34500.0, 'C': 69.0})), 88),
-                 {'a': 23.4, 'b': 34.5, 'c': 45.6})
+    assert _parameter_space_to_dict(
+            M().reverse_translate(
+                ParameterSpace({'A': 23.4, 'B': 34500.0, 'C': 69.0})), 88
+           ) == {'a': 23.4, 'b': 34.5, 'c': 45.6}
 
 
 def test_reverse_translate_with_invalid_transformation():
@@ -131,9 +130,8 @@ def test_reverse_translate_with_invalid_transformation():
     )
     M.default_parameters = {'a': 22.2, 'b': 33.3}
     # really we should trap such errors in build_translations(), not in reverse_translate()
-    assert_raises(NameError,
-                  M().reverse_translate,
-                  {'A': 23.4, 'B': 34.5})
+    with pytest.raises(NameError):
+        M().reverse_translate({'A': 23.4, 'B': 34.5})
 
 
 def test_simple_parameters():
@@ -144,7 +142,7 @@ def test_simple_parameters():
         ('b', 'B', 1000.0),
         ('c', 'C', 'c + a', 'C - A'),
     )
-    assert_equal(M().simple_parameters(), ['a'])
+    assert M().simple_parameters() == ['a']
 
 
 def test_scaled_parameters():
@@ -155,7 +153,7 @@ def test_scaled_parameters():
         ('b', 'B', 1000.0),
         ('c', 'C', 'c + a', 'C - A'),
     )
-    assert_equal(M().scaled_parameters(), ['b'])
+    assert M().scaled_parameters() == ['b']
 
 
 def test_computed_parameters():
@@ -166,7 +164,7 @@ def test_computed_parameters():
         ('b', 'B', 1000.0),
         ('c', 'C', 'c + a', 'C - A'),
     )
-    assert_equal(M().computed_parameters(), ['c'])
+    assert M().computed_parameters() == ['c']
 
 
 def test_describe():
@@ -177,7 +175,7 @@ def test_describe():
         ('b', 'B', 1000.0),
         ('c', 'C', 'c + a', 'C - A'),
     )
-    assert isinstance(M().describe(), basestring)
+    assert isinstance(M().describe(), str)
 
 # test StandardCellType
 
@@ -189,7 +187,7 @@ def test_describe():
 def test_describe_synapse_type():
     StaticSynapse._get_minimum_delay = lambda self: 0.1
     sd = StaticSynapse()
-    assert isinstance(sd.describe(), basestring)
+    assert isinstance(sd.describe(), str)
     assert isinstance(sd.describe(template=None), dict)
     del StaticSynapse._get_minimum_delay
 
@@ -202,25 +200,61 @@ def test_STDPMechanism_create():
     td = STDPTimingDependence()
     wd = STDPWeightDependence()
     stdp = STDPMechanism(td, wd, None, 0.5)
-    assert_equal(stdp.timing_dependence, td)
-    assert_equal(stdp.weight_dependence, wd)
-    assert_equal(stdp.voltage_dependence, None)
-    assert_equal(stdp.dendritic_delay_fraction, 0.5)
+    assert stdp.timing_dependence == td
+    assert stdp.weight_dependence == wd
+    assert stdp.voltage_dependence == None
+    assert stdp.dendritic_delay_fraction == 0.5
     del STDPMechanism._get_minimum_delay
     del STDPMechanism.base_translations
 
 
 def test_STDPMechanism_create_invalid_types():
-    assert_raises(AssertionError,  # probably want a more informative error
-                  STDPMechanism, timing_dependence="abc")
-    assert_raises(AssertionError,  # probably want a more informative error
-                  STDPMechanism, weight_dependence="abc")
-    assert_raises(AssertionError,  # probably want a more informative error
-                  STDPMechanism, dendritic_delay_fraction="abc")
-    assert_raises(AssertionError,  # probably want a more informative error
-                  STDPMechanism, dendritic_delay_fraction="1.1")
+    with pytest.raises(AssertionError):  # probably want a more informative error
+        STDPMechanism(timing_dependence="abc")
+    with pytest.raises(AssertionError):  # probably want a more informative error
+        STDPMechanism(weight_dependence="abc")
+    with pytest.raises(AssertionError):  # probably want a more informative error
+        STDPMechanism(dendritic_delay_fraction="abc")
+    with pytest.raises(AssertionError):  # probably want a more informative error
+        STDPMechanism(dendritic_delay_fraction="1.1")
 
 
 # test STDPWeightDependence
 
 # test STDPTimingDependence
+
+
+# post-synaptic response models: the validation schema must track each model's
+# default_parameters (see issue #837)
+
+@pytest.mark.parametrize("cls", [
+    CurrExpPostSynapticResponse,
+    CondExpPostSynapticResponse,
+    CondAlphaPostSynapticResponse,
+    CondBetaPostSynapticResponse,
+])
+def test_psr_schema_matches_default_parameters(cls):
+    """The schema used for validation must expose exactly the model's parameters."""
+    assert set(cls().get_schema()) == set(cls.default_parameters)
+
+
+def test_CondBetaPostSynapticResponse_accepts_tau_rise_tau_decay():
+    """Regression test for issue #837: beta receptor must accept its own parameters."""
+    psr = CondBetaPostSynapticResponse(e_syn=0.0, tau_rise=0.2, tau_decay=1.5)
+    assert set(psr.get_schema()) == {"locations", "e_syn", "tau_rise", "tau_decay"}
+
+
+def test_CondBetaPostSynapticResponse_rejects_tau_syn():
+    """The beta receptor has no tau_syn parameter, so it must be rejected."""
+    with pytest.raises(errors.NonExistentParameterError):
+        CondBetaPostSynapticResponse(tau_syn=5.0)
+
+
+def test_CurrExpPostSynapticResponse_rejects_e_syn():
+    """Current-based response has no reversal potential, so e_syn must be rejected."""
+    with pytest.raises(errors.NonExistentParameterError):
+        CurrExpPostSynapticResponse(e_syn=0.0)
+
+
+def test_CurrExpPostSynapticResponse_accepts_tau_syn():
+    CurrExpPostSynapticResponse(tau_syn=5.0)
