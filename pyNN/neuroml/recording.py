@@ -31,16 +31,16 @@ class Recorder(recording.Recorder):
         lems_sim = simulator._get_lems_sim()
 
         for id in new_ids:
-            if variable == 'v':
+            if variable.name == 'v':
                 logger.debug("Recording var: %s; %s; %s"%(variable, id, id.parent))
                 pop_id = id.parent.label
                 celltype = id.parent.celltype.__class__.__name__
-                disp_id = '%s_%s'%(pop_id,variable)
+                disp_id = '%s_%s'%(pop_id,variable.name)
                 of_id = 'OF_%s'%disp_id
                 index = id.parent.id_to_index(id)
 
                 if not disp_id in self.displays:
-                    lems_sim.create_display(disp_id, '%s %s'%(pop_id,variable), "-70", "10")
+                    lems_sim.create_display(disp_id, '%s %s'%(pop_id,variable.name), "-70", "10")
                     self.displays.append(disp_id)
 
                 if not of_id in self.output_files:
@@ -48,11 +48,11 @@ class Recorder(recording.Recorder):
                     self.output_files.append(of_id)
 
                 #quantity = "%s/%i/%s/%s"%(pop_id,index,id.celltype.__class__.__name__,variable)
-                quantity = "%s/%i/%s_%s/%s"%(pop_id,index,celltype,pop_id,variable)
-                lems_sim.add_line_to_display(disp_id, '%s %s: cell %s'%(pop_id,variable,id), quantity, "1mV")
+                quantity = "%s/%i/%s_%s/%s"%(pop_id,index,celltype,pop_id,variable.name)
+                lems_sim.add_line_to_display(disp_id, '%s %s: cell %s'%(pop_id,variable.name,id), quantity, "1mV")
                 lems_sim.add_column_to_output_file(of_id, quantity.replace('/','_'), quantity)
 
-            elif variable == 'spikes':
+            elif variable.name == 'spikes':
                 logger.debug("Recording spike: %s; %s; %s"%(variable, id, id.parent))
                 pop_id = id.parent.label
                 celltype = id.parent.celltype.__class__.__name__
@@ -86,7 +86,7 @@ class Recorder(recording.Recorder):
 
     def _local_count(self, variable, filter_ids=None):
         N = {}
-        if variable == 'spikes':
+        if variable.name == 'spikes':
             for id in self.filter_recorded(variable, filter_ids):
                 N[int(id)] = 2
         else:

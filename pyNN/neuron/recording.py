@@ -132,7 +132,10 @@ class Recorder(recording.Recorder):
                 vec.record(hoc_var)
             else:
                 vec.record(hoc_var, self.sampling_interval)
-            cell.traces[variable].append(vec)
+                
+            # setdefault (rather than relying on defaultdict) also handles cells
+            # whose traces is a plain dict
+            cell.traces.setdefault(variable, []).append(vec) 
         if not cell.recording_time:
             cell.recorded_times = h.Vector()
             if self.sampling_interval == self._simulator.state.dt or self.record_times:

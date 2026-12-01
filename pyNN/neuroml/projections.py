@@ -142,7 +142,10 @@ class Projection(common.Projection):
         raise NotImplementedError
 
     def _convergent_connect(self, presynaptic_indices, postsynaptic_index,
+                            location_selector=None,
                             **connection_parameters):
+        if location_selector is not None:
+            raise NotImplementedError("NeuroML backend does not yet support multicompartmental models.")
         for name, value in connection_parameters.items():
             if isinstance(value, float):
                 connection_parameters[name] = repeat(value)
