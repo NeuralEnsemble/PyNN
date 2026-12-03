@@ -496,6 +496,16 @@ class TestFromListConnector(unittest.TestCase):
     def tearDown(self, sim=sim):
         sim.end()
 
+    def test_small_world_uses_precomputed_edges(self, sim=sim):
+        syn = sim.StaticSynapse(weight=0.25, delay=0.5)
+        with self.assertRaises(NotImplementedError):
+            sim.Projection(self.p1, self.p1, connectors.SmallWorldConnector(degree=1.0, rewiring=0.2), syn)
+
+        edges = [(0, 1), (1, 2), (2, 3), (3, 0), (0, 2)]
+        prj = sim.Projection(self.p1, self.p1, connectors.FromListConnector(edges), syn)
+        self.assertCountEqual(prj.get(["weight", "delay"], format="list"),
+                              [(source, target, 0.25, 0.5) for source, target in edges])
+
     def test_connect_unique_connection_neuron_0_to_neuron_0(self, sim=sim):
         connection_list = [
             (0, 0, 0.1, 0.18)

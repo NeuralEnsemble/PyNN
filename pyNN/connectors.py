@@ -934,7 +934,11 @@ class OneToOneConnector(MapConnector):
 
 class SmallWorldConnector(Connector):
     """
-    Connect cells so as to create a small-world network.
+    Placeholder for a connector that would create a small-world network.
+
+    .. note:: ``connect()`` raises ``NotImplementedError``. To use a small-world
+              network in a projection, generate its edges separately and pass the
+              source and target indices to :class:`FromListConnector`.
 
     Takes any of the standard :class:`Connector` optional arguments and, in
     addition:
