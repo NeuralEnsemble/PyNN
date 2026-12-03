@@ -40,6 +40,11 @@ Built-in connectors
 
 .. autoclass:: SmallWorldConnector
 
+   .. note:: ``SmallWorldConnector.connect()`` raises ``NotImplementedError``
+      in the current backends. To use a small-world network in a projection,
+      generate its edges separately and pass their source and target indices
+      to :class:`FromListConnector`.
+
 .. autoclass:: CSAConnector
 
 .. autoclass:: CloneConnector
