@@ -159,7 +159,11 @@ class _State(common.control.BaseState):
         self.current_sources = []
         self._time_offset = 0.0
         self.t_flush = -1
-        self.stale_connection_cache = False
+        # Incremented whenever SynapseCollections previously returned by
+        # nest.GetConnections() may no longer be valid, i.e. after creating
+        # connections and, since NEST 3.11, after simulating (NEST may reorder
+        # connections when updating its connection infrastructure).
+        self.connection_generation = 0
 
     @property
     def t(self):
@@ -264,6 +268,7 @@ class _State(common.control.BaseState):
             self.running = True
         if simtime > 0:
             nest.Simulate(simtime)
+            self.connection_generation += 1
 
     def run_until(self, tstop):
         if tstop > self.t:
