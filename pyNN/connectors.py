@@ -612,16 +612,17 @@ class FromListConnector(Connector):
         logger.debug("left = %s", left)
         logger.debug("right = %s", right)
 
+        parameter_columns = [
+            np.asarray(column.tolist()) if column.dtype == object else column
+            for column in self.conn_list[:, 2:].T
+        ]
         for tgt, l, r in zip(local_targets, left, right):
             sources = self.conn_list[l:r, 0].astype(int)
             connection_parameters = deepcopy(projection.synapse_type.parameter_space)
 
             connection_parameters.shape = (r - l,)
-            for col, name in enumerate(self.column_names, 2):
-                values = self.conn_list[l:r, col]
-                if values.dtype == object:
-                    values = np.asarray(values.tolist())
-                connection_parameters.update(**{name: values})
+            for name, column in zip(self.column_names, parameter_columns):
+                connection_parameters.update(**{name: column[l:r]})
             if isinstance(projection.synapse_type, StandardSynapseType):
                 connection_parameters = projection.synapse_type.translate(
                     connection_parameters)
