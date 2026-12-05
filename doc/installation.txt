@@ -130,6 +130,12 @@ Now test NEST together with PyNN using something like the following::
    If you still get this message even after adding the directory containing :command:`nest-config` to the PATH,
    then you will still be able to use pyNN.nest, just a small number of models will not be available.
 
+   If the compiler reports that ``boost/iterator/iterator_adaptor.hpp`` is
+   missing, install the Boost development headers for your platform
+   (for example, the ``libboost-dev`` package on Ubuntu). Then retry the NEST
+   import. A compiler error about this header can occur even when
+   :command:`nest-config` is already on your PATH.
+
 
 Installing Brian2
 =================
