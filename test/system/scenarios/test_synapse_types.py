@@ -1,6 +1,7 @@
 
 import sys
 import numpy as np
+import pytest
 from .fixtures import run_with_simulators
 
 
@@ -105,7 +106,8 @@ def test_tsodyks_markram_synapse(sim):
 
 
 @run_with_simulators("neuron")
-def test_tsodyks_markram_equal_time_constants(sim):
+@pytest.mark.parametrize("tau_facil", [0.0, 100.0])
+def test_tsodyks_markram_equal_time_constants(sim, tau_facil):
     dt, tau, weight = 0.1, 5.0, 0.01
     spike_times = np.arange(10.0, 40.0, 10.0)
     sim.setup(timestep=dt)
@@ -114,13 +116,13 @@ def test_tsodyks_markram_equal_time_constants(sim):
     target.record("gsyn_inh")
     sim.Projection(
         source, target, sim.AllToAllConnector(),
-        sim.TsodyksMarkramSynapse(weight=weight, delay=0.5, U=0.5, tau_rec=tau, tau_facil=0),
+        sim.TsodyksMarkramSynapse(weight=weight, delay=0.5, U=0.5, tau_rec=tau, tau_facil=tau_facil),
         receptor_type="inhibitory",
     )
     sim.run(40.0)
     gsyn = target.get_data().segments[0].filter(name="gsyn_inh")[0].magnitude[:, 0]
     peaks = [gsyn[int(round(t / dt)):int(round((t + 10.0) / dt))].max() for t in spike_times]
-    releases = _tsodyks_markram_releases(0.5, tau, 0, tau, spike_times)
+    releases = _tsodyks_markram_releases(0.5, tau, tau_facil, tau, spike_times)
     expected = [np.sum(weight * releases[:k + 1] * np.exp(-(t - spike_times[:k + 1]) / tau))
                 for k, t in enumerate(spike_times)]
     sim.end()
