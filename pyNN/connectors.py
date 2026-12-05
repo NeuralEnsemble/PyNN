@@ -559,7 +559,11 @@ class FromListConnector(Connector):
         Create a new connector.
         """
         Connector.__init__(self, location_selector, safe=safe, callback=callback)
-        self.conn_list = np.array(conn_list)
+        if isinstance(conn_list, np.ndarray):
+            self.conn_list = np.array(conn_list)
+        else:
+            # Individual parameter columns can have different types, such as bool and float.
+            self.conn_list = np.array(conn_list, dtype=object)
         if len(conn_list) > 0:
             n_columns = self.conn_list.shape[1]
             if column_names is None:
@@ -614,7 +618,10 @@ class FromListConnector(Connector):
 
             connection_parameters.shape = (r - l,)
             for col, name in enumerate(self.column_names, 2):
-                connection_parameters.update(**{name: self.conn_list[l:r, col]})
+                values = self.conn_list[l:r, col]
+                if values.dtype == object:
+                    values = np.asarray(values.tolist())
+                connection_parameters.update(**{name: values})
             if isinstance(projection.synapse_type, StandardSynapseType):
                 connection_parameters = projection.synapse_type.translate(
                     connection_parameters)
