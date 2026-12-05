@@ -132,8 +132,8 @@ Now test NEST together with PyNN using something like the following::
 
    If the compiler reports that ``boost/iterator/iterator_adaptor.hpp`` is
    missing, install the Boost development headers for your platform
-   (for example, the ``libboost-dev`` package on Ubuntu). Then retry the NEST
-   import. A compiler error about this header can occur even when
+   (for example, the ``libboost-dev`` package on Ubuntu). Then retry
+   ``import pyNN.nest``. A compiler error about this header can occur even when
    :command:`nest-config` is already on your PATH.
 
 
