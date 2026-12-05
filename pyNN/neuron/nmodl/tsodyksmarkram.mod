@@ -40,7 +40,12 @@ NET_RECEIVE(w) {
         t_last = t
     }
     z = z*exp(-(t - t_last)/tau_rec)
-    z = z + y*(exp(-(t - t_last)/tau_syn) - exp(-(t - t_last)/tau_rec)) / ((tau_syn/tau_rec) - 1)
+    if (tau_syn == tau_rec) {
+        : Limit of the transfer term as tau_syn approaches tau_rec.
+        z = z + y*((t - t_last)/tau_rec)*exp(-(t - t_last)/tau_rec)
+    } else {
+        z = z + y*(exp(-(t - t_last)/tau_syn) - exp(-(t - t_last)/tau_rec)) / ((tau_syn/tau_rec) - 1)
+    }
     y = y*exp(-(t - t_last)/tau_syn)
     x = 1 - y - z
     if (tau_facil > 0) {
