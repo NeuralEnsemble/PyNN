@@ -1,6 +1,7 @@
 
 import sys
 import numpy as np
+import pytest
 from .fixtures import run_with_simulators
 
 
@@ -51,8 +52,12 @@ def _tsodyks_markram_releases(U, tau_rec, tau_facil, tau_syn, spike_times):
     releases = []
     for t in spike_times:
         h = t - t_last
-        z = (z * np.exp(-h / tau_rec)
-             + y * (np.exp(-h / tau_syn) - np.exp(-h / tau_rec)) / (tau_syn / tau_rec - 1))
+        decay_rec = np.exp(-h / tau_rec)
+        if tau_syn == tau_rec:
+            transfer = h / tau_rec * decay_rec
+        else:
+            transfer = (np.exp(-h / tau_syn) - decay_rec) / (tau_syn / tau_rec - 1)
+        z = z * decay_rec + y * transfer
         y *= np.exp(-h / tau_syn)
         x = 1 - y - z
         if tau_facil > 0:
@@ -99,6 +104,29 @@ def test_tsodyks_markram_synapse(sim):
         assert np.allclose(peaks, expected, rtol=0.03), (label, peaks, expected)
     sim.end()
 
+
+@run_with_simulators("neuron")
+@pytest.mark.parametrize("tau_facil", [0.0, 100.0])
+def test_tsodyks_markram_equal_time_constants(sim, tau_facil):
+    dt, tau, weight = 0.1, 5.0, 0.01
+    spike_times = np.arange(10.0, 40.0, 10.0)
+    sim.setup(timestep=dt)
+    source = sim.Population(1, sim.SpikeSourceArray(spike_times=spike_times))
+    target = sim.Population(1, sim.IF_cond_exp(tau_syn_I=tau))
+    target.record("gsyn_inh")
+    sim.Projection(
+        source, target, sim.AllToAllConnector(),
+        sim.TsodyksMarkramSynapse(weight=weight, delay=0.5, U=0.5, tau_rec=tau, tau_facil=tau_facil),
+        receptor_type="inhibitory",
+    )
+    sim.run(40.0)
+    gsyn = target.get_data().segments[0].filter(name="gsyn_inh")[0].magnitude[:, 0]
+    peaks = [gsyn[int(round(t / dt)):int(round((t + 10.0) / dt))].max() for t in spike_times]
+    releases = _tsodyks_markram_releases(0.5, tau, tau_facil, tau, spike_times)
+    expected = [np.sum(weight * releases[:k + 1] * np.exp(-(t - spike_times[:k + 1]) / tau))
+                for k, t in enumerate(spike_times)]
+    sim.end()
+    np.testing.assert_allclose(peaks, expected, rtol=0.03)
 
 if __name__ == '__main__':
     from pyNN.utility import get_simulator
