@@ -66,7 +66,7 @@ jobs:
         "C:\nrn\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
         "PYTHONPATH=C:\nrn\lib\python" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
         "NEURONHOME=C:\nrn" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-        python -m pip install morphio "nrnutils>0.2.0"
+        python -m pip install morphio libNeuroML "nrnutils>0.2.0"
     - name: Install NEST
       if: startsWith(matrix.os, 'ubuntu') && steps.cache-nest.outputs.cache-hit != 'true'
       run: |
