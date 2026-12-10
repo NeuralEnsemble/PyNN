@@ -53,6 +53,20 @@ jobs:
       with:
         path: ~/.local
         key: nest-3.10-mpi-${{ matrix.os }}-py${{ matrix.python-version }}
+    - name: Install NEURON (Windows)
+      if: startsWith(matrix.os, 'windows')
+      # there are no NEURON wheels for Windows on PyPI, so we use the installer,
+      # which includes the MinGW toolchain used by nrnivmodl
+      shell: pwsh
+      run: |
+        $version = "9.0.2"
+        $installer = "nrn-$version.w64-mingw-py-310-311-312-313-314-setup.exe"
+        Invoke-WebRequest "https://github.com/neuronsimulator/nrn/releases/download/$version/$installer" -OutFile nrn-setup.exe
+        Start-Process -Wait -FilePath .\nrn-setup.exe -ArgumentList "/S", "/D=C:\nrn"
+        "C:\nrn\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+        "PYTHONPATH=C:\nrn\lib\python" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+        "NEURONHOME=C:\nrn" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+        python -m pip install morphio libNeuroML "nrnutils>0.2.0"
     - name: Install NEST
       if: startsWith(matrix.os, 'ubuntu') && steps.cache-nest.outputs.cache-hit != 'true'
       run: |
@@ -83,6 +97,7 @@ jobs:
     - name: Test installation has worked (Windows)
       if: startsWith(matrix.os, 'windows')
       run: |
+        python -c "import pyNN.neuron"
         python -c "import pyNN.brian2"
     - name: Lint with flake8
       run: |
