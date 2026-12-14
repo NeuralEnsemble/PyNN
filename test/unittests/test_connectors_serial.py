@@ -485,6 +485,28 @@ class TestDistanceDependentProbabilityConnector(unittest.TestCase):
                           (3, 3, 0.0, 0.123),
                           (3, 4, 0.0, 0.123)])
 
+    def test_connect_with_integer_positions(self, sim=sim):
+        # integer positions should give the same connections as the
+        # equivalent float positions from space.Line()
+        self.p1.positions = np.array([[0, 1, 2, 3], [0] * 4, [0] * 4])
+        self.p2.positions = np.array([[0, 1, 2, 3, 4], [0] * 5, [0] * 5])
+        C = connectors.DistanceDependentProbabilityConnector(d_expression="d<1.5",
+                                                             rng=MockRNG(delta=0.01))
+        syn = sim.StaticSynapse()
+        prj = sim.Projection(self.p1, self.p2, C, syn)
+        self.assertEqual(prj.get(["weight", "delay"], format='list'),
+                         [(0, 0, 0.0, 0.123),
+                          (1, 0, 0.0, 0.123),
+                          (0, 1, 0.0, 0.123),
+                          (1, 1, 0.0, 0.123),
+                          (2, 1, 0.0, 0.123),
+                          (1, 2, 0.0, 0.123),
+                          (2, 2, 0.0, 0.123),
+                          (3, 2, 0.0, 0.123),
+                          (2, 3, 0.0, 0.123),
+                          (3, 3, 0.0, 0.123),
+                          (3, 4, 0.0, 0.123)])
+
 
 class TestFromListConnector(unittest.TestCase):
 
