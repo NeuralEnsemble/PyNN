@@ -111,6 +111,25 @@ class ParallelTests(unittest.TestCase):
             self.assertNotEqual(draw0.tolist(), draw1.tolist())
             self.assertNotEqual(draw1.tolist(), draw_check[mask2].tolist())
 
+    def test_parallel_unsafe_with_integer_mask(self):
+        # an integer mask selects values by index, so only as many values
+        # as there are indices should be drawn, as for a boolean mask
+        for rng_type in self.rng_types:
+            rng = rng_type(seed=1000, parallel_safe=False)
+            for dtype in (int, np.int32, np.uint8):
+                mask = np.array((0, 2, 4), dtype=dtype)
+                draw = rng.next(5, 'uniform', {'low': 0, 'high': 1}, mask=mask)
+                self.assertEqual(len(draw), 3)
+
+    def test_parallel_safe_with_integer_mask(self):
+        for rng_type in self.rng_types:
+            rng = rng_type(seed=1000, parallel_safe=True)
+            rng_check = rng_type(seed=1000, parallel_safe=True)
+            mask = np.array((0, 2, 4))
+            draw = rng.next(5, 'uniform', {'low': 0, 'high': 1}, mask=mask)
+            draw_check = rng_check.next(5, 'uniform', {'low': 0, 'high': 1}, mask=None)
+            self.assertEqual(draw.tolist(), draw_check[mask].tolist())
+
     def test_parallel_safe_with_mask(self):
         for rng_type in self.rng_types:
             random.get_mpi_config = lambda: (0, 2)

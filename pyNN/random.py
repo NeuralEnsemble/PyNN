@@ -142,7 +142,7 @@ class WrappedRNG(AbstractRNG):
                 if not self.parallel_safe:
                     if mask.dtype == bool:
                         n = mask.sum()
-                    elif mask.dtype == np.integer:
+                    elif np.issubdtype(mask.dtype, np.integer):
                         n = mask.size
             rarr = self._next(distribution, n, parameters)
         else:
