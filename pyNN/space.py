@@ -110,7 +110,10 @@ class Space(object):
         if len(B.shape) == 1:
             B = B.reshape(1, 3)
         B = self.scale_factor * (B + self.offset)
-        d = np.zeros((len(self.axes), A.shape[0], B.shape[0]), dtype=A.dtype)
+        # positions may be given as integers (e.g. grid indices), but distances
+        # are not, so make sure the result array can hold the square roots
+        d = np.zeros((len(self.axes), A.shape[0], B.shape[0]),
+                     dtype=np.result_type(A, B, float))
         for i, axis in enumerate(self.axes):
             diff2 = A[:, None, axis] - B[:, axis]
             if self.periodic_boundaries is not None:

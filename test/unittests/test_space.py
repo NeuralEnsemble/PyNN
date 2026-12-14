@@ -115,6 +115,18 @@ class SpaceTest(unittest.TestCase):
         self.assertArraysEqual(s.distances(self.C, self.ABCD),
                                np.array([sqrt(3), sqrt(4 + 4 + 4), 0.0, sqrt(4 + 1 + 0)]))
 
+    def test_integer_positions(self):
+        A = self.A.astype(int)
+        D = self.D.astype(int)
+        ABCD = self.ABCD.astype(int)
+        for s in (space.Space(),
+                  space.Space(axes='xy'),
+                  space.Space(scale_factor=2, offset=1),
+                  space.Space(periodic_boundaries=((-1, 4), (-1, 4), (-1, 4)))):
+            assert_allclose(s.distances(A, D), s.distances(self.A, self.D))
+            assert_allclose(s.distances(ABCD, ABCD), s.distances(self.ABCD, self.ABCD))
+        self.assertEqual(space.Space().distances(A, D), sqrt(29))
+
 
 class LineTest(unittest.TestCase):
 
