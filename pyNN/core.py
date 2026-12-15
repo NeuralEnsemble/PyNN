@@ -6,6 +6,7 @@ Assorted utility classes and functions.
 """
 
 import os
+import shutil
 import subprocess
 import warnings
 import numpy as np
@@ -59,15 +60,15 @@ def ezip(*args):
 
 
 def find(command):
-    """Try to find an executable file."""
-    path = os.environ.get("PATH", "").split(os.pathsep)
-    cmd = ''
-    for dir_name in path:
-        abs_name = os.path.abspath(os.path.normpath(os.path.join(dir_name, command)))
-        if os.path.isfile(abs_name):
-            cmd = abs_name
-            break
-    return cmd
+    """
+    Try to find an executable file on the PATH, returning its absolute path, or an empty
+    string if not found.
+
+    On Windows, this also finds commands with an extension listed in PATHEXT,
+    e.g. "nrnivmodl.bat".
+    """
+    cmd = shutil.which(command)
+    return os.path.abspath(cmd) if cmd else ''
 
 
 def run_command(path, working_directory):

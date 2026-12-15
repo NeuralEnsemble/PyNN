@@ -15,6 +15,7 @@ Functions:
 :license: CeCILL, see LICENSE for details.
 """
 
+import atexit
 import logging
 import os.path
 import re
@@ -35,6 +36,23 @@ _MODULE_NAME = "pynnnestmlmodule"
 _pending = []    # list of entry dicts, one per registered model
 _compiled = False  # True after the first successful compile + install
 _installed_modules = []  # NEST modules built from NESTML, to be reloaded after each kernel reset
+_install_dir = None  # where the compiled NEST modules are installed (see _get_install_dir())
+
+
+def _get_install_dir():
+    """
+    Return the directory in which to install compiled NESTML modules.
+
+    By default, NESTML installs modules into NEST's own module directory, which may not
+    be writable (e.g. in a shared installation), so we use a temporary directory instead.
+    It must last for the lifetime of the process, since modules are reloaded after each
+    kernel reset. NESTML adds it to the library search path used by nest.Install().
+    """
+    global _install_dir
+    if _install_dir is None:
+        _install_dir = tempfile.mkdtemp(prefix="pynn_nestml_")
+        atexit.register(shutil.rmtree, _install_dir, ignore_errors=True)
+    return _install_dir
 
 
 def _check_not_compiled():
@@ -303,7 +321,7 @@ def _compile_and_resolve():
         generate_nest_target(
             input_path=input_paths,
             target_path=build_dir,
-            install_path=None,
+            install_path=_get_install_dir(),
             module_name=module_name,
             codegen_opts=codegen_opts,
         )

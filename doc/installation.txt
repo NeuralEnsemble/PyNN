@@ -2,12 +2,14 @@
 Installation
 ============
 
-The following instructions are for Linux and Mac OS X. It should be possible to
-install and run PyNN on Windows, but this has not been tested.
+The following instructions are for Linux and macOS. PyNN can also be used on Windows
+with the NEURON and Brian 2 backends, which are tested there. NEST and Arbor cannot be
+installed natively on Windows, but they can be used in the
+`Windows Subsystem for Linux`_ (WSL).
 
 Installing PyNN requires:
 
-* Python (version 3.9+)
+* Python (version 3.10+)
 * a recent version of the NumPy_ package
 * the lazyarray_ package
 * the Neo_ package (>= 0.13.4)
@@ -51,7 +53,13 @@ For recent versions of NEURON,
 
     $ pip install neuron
 
-may be all you need. If you have more complex needs, try the following.
+may be all you need, on Linux or macOS. On Windows, where NEURON cannot be installed
+with pip, use the Windows installer from `<https://github.com/neuronsimulator/nrn/releases>`_,
+which includes the compiler needed by :command:`nrnivmodl`. By default, the installer
+also sets :envvar:`PATH` and :envvar:`PYTHONPATH` so that Python can find NEURON;
+open a new terminal after installing for these to take effect.
+
+If you have more complex needs, try the following.
 
 Download the sources for NEURON 8.0 or later, in ``.tar.gz`` format, from `<http://www.neuron.yale.edu/neuron/download/getstd>`_.
 Also download Interviews from the same location.
@@ -168,3 +176,4 @@ See :doc:`backends/Arbor` for details, and for the models that are currently sup
 .. _virtualenv: https://virtualenv.readthedocs.org/
 .. _Conda: http://conda.pydata.org
 .. _Arbor: https://arbor-sim.org
+.. _`Windows Subsystem for Linux`: https://learn.microsoft.com/en-us/windows/wsl/
