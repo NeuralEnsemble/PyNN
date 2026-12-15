@@ -1,0 +1,43 @@
+=========================
+PyNN 0.14.1 release notes
+=========================
+
+December XXth 2026
+
+Welcome to PyNN 0.14.1! This is a bug-fix release, which also adds support for NEST 3.11.
+
+
+NEST 3.11 support
+-----------------
+
+PyNN now supports NEST_ 3.11, as well as NEST 3.10 (#870). The models from PyNN's NEST
+extensions (e.g. :class:`StochasticTsodyksMarkramSynapse`) can be built with either version.
+
+NEST 3.11 reorders connections at the start of each simulation, so connection handles
+obtained before :func:`run()` are no longer valid afterwards. PyNN now fetches the
+connections from NEST again after each :func:`run()`, so that :meth:`Projection.get()`
+and :meth:`Projection.set()` work as before.
+
+With NEST 3.11, synapse models written in NESTML need a NESTML release later than 9.0.1.
+
+
+Bug fixes
+---------
+
+- :mod:`pyNN.nest.nestml` now installs the compiled NESTML modules in a temporary
+  directory, rather than in NEST's installation directory, so it works when NEST is
+  installed in a read-only location (#875).
+- The NESTML models used by the tests are now included in the source distribution (#874).
+- With NEURON on Windows, PyNN now finds :command:`nrnivmodl` (which is
+  :file:`nrnivmodl.bat` there), and so can compile its NMODL mechanisms (#878).
+
+
+Windows
+-------
+
+The NEURON backend is now tested on Windows, as well as Brian 2 (#878).
+The :doc:`installation instructions <../installation>` explain how to install
+NEURON on Windows.
+
+
+.. _NEST: https://www.nest-simulator.org

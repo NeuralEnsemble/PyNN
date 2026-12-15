@@ -79,7 +79,7 @@ authors:
   family-names: "Jelic-Cizmek"
 - given-names: "Dhairya"
   family-names: "Jangir"
-version: "0.14.0"
+version: "0.14.1"
 license: "CECILL-2.1"
 repository-code: "https://github.com/NeuralEnsemble/PyNN"
 identifiers:
