@@ -171,6 +171,11 @@ class Grid2D_Test(unittest.TestCase):
         with pytest.raises(Exception):
             self.grid2.calculate_size(n=4)
 
+    def test_calculate_size_inexact_sqrt(self):
+        # sqrt(n * aspect_ratio) is 7.000000000000001 here
+        grid = space.Grid2D(aspect_ratio=7 / 25)
+        assert grid.calculate_size(n=175) == (7, 25)
+
     def test_generate_positions(self):
         n = 4
         positions = self.grid1.generate_positions(n)
