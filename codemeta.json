@@ -5,7 +5,7 @@
   "codeRepository": "https://github.com/NeuralEnsemble/PyNN",
   "contIntegration": "https://github.com/NeuralEnsemble/PyNN/actions",
   "dateModified": "2026-12-17",
-  "downloadUrl": null,
+  "downloadUrl": "https://files.pythonhosted.org/packages/0f/0c/c2d78d8baff03a03a44ddcce92055c86bf1b8d614a78545341485d6676a4/pynn-0.14.1.tar.gz",
   "issueTracker": "https://github.com/NeuralEnsemble/PyNN/issues",
   "name": "PyNN",
   "version": "0.14.1",
