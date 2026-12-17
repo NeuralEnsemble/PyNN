@@ -244,6 +244,8 @@ class Grid2D(BaseStructure):
     def calculate_size(self, n):
         """docstring goes here"""
         nx = math.sqrt(n * self.aspect_ratio)
+        if math.isclose(nx, round(nx), rel_tol=1e-12):
+            nx = round(nx)  # otherwise n % nx is close to nx if nx is slightly too large
         if not math.isclose(n % nx, 0, rel_tol=1e-12, abs_tol=1e-12):
             raise Exception(f"Invalid size: n={n}, nx={nx}")
         nx = int(round(nx))
