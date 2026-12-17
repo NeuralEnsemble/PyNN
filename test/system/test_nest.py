@@ -425,3 +425,24 @@ def test_issue662b():
 if __name__ == '__main__':
     #data = test_random_seeds()
     test_native_electrode_types()
+
+
+def test_connection_attributes_after_run():
+    """
+    Since NEST 3.11, NEST may reorder connections when simulating, which invalidates
+    SynapseCollections obtained before the run. PyNN must not reuse its cached
+    connections after a run.
+    """
+    if not have_nest:
+        pytest.skip("nest not available")
+    sim = pyNN.nest
+    sim.setup()
+    p1 = sim.Population(3, sim.IF_curr_exp())
+    p2 = sim.Population(2, sim.IF_curr_exp())
+    prj = sim.Projection(p1, p2, sim.AllToAllConnector(), sim.StaticSynapse())
+    weights = np.arange(1.0, 7.0).reshape(3, 2)
+    prj.set(weight=weights)
+    assert_array_equal(prj.get("weight", format="array"), weights)  # populates the cache
+    sim.run(1.0)
+    assert_array_equal(prj.get("weight", format="array"), weights)
+    sim.end()

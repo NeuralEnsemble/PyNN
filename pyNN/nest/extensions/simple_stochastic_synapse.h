@@ -12,6 +12,8 @@
 #include "dictionary.h"
 #include "kernel_manager.h"
 
+#include "nest_compat.h"
+
 
 /* BeginUserDocs: synapse, short-term plasticity
 
@@ -47,14 +49,14 @@ namespace pynn
 {
 
 template < typename targetidentifierT >
-class simple_stochastic_synapse : public nest::Connection< targetidentifierT >
+class simple_stochastic_synapse : public NestConnection< targetidentifierT >
 {
 public:
   //! Type to use for representing common synapse properties
   typedef nest::CommonSynapseProperties CommonPropertiesType;
 
   //! Shortcut for base class
-  typedef nest::Connection< targetidentifierT > ConnectionBase;
+  typedef NestConnection< targetidentifierT > ConnectionBase;
 
   static constexpr nest::ConnectionModelProperties properties = nest::ConnectionModelProperties::HAS_DELAY
     | nest::ConnectionModelProperties::IS_PRIMARY | nest::ConnectionModelProperties::SUPPORTS_HPC
@@ -134,6 +136,18 @@ public:
    * @param lastspike Time of most recent spike of presynaptic (sender) neuron,
    *                  not used here
    */
+#ifdef PYNN_NEST_CONNECTION_HAS_DELAY_TYPE
+  void
+  check_connection( nest::Node& s,
+    nest::Node& t,
+    const size_t receptor_type,
+    const nest::synindex syn_id,
+    const CommonPropertiesType& )
+  {
+    ConnTestDummyNode dummy_target;
+    ConnectionBase::check_connection_( dummy_target, s, t, syn_id, receptor_type );
+  }
+#else
   void
   check_connection( nest::Node& s,
     nest::Node& t,
@@ -143,6 +157,7 @@ public:
     ConnTestDummyNode dummy_target;
     ConnectionBase::check_connection_( dummy_target, s, t, receptor_type );
   }
+#endif
 
   /**
    * Send an event to the receiver of this connection.

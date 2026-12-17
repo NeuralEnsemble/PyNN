@@ -9,7 +9,7 @@
 #
 # Version string format differs between Options A/B and C for pre-releases:
 #   stable:         NEST_VERSION=3.9    (same for all options)
-#   pre-release:    GitHub tag format for A/B (e.g. 3.10.0rc1)
+#   pre-release:    GitHub tag format for A/B (e.g. 3.10.0rc1, 3.11_rc1)
 #                   conda-forge format for C  (e.g. 3.10_rc1)
 #   Check https://github.com/nest/nest-simulator/releases for GitHub tag names.
 
@@ -91,7 +91,6 @@ $(NEST_STAMP): $(NEST_VENV_STAMP) $(NEST_SRC_UNPACKED)
 	    -DCMAKE_INSTALL_PREFIX=$(NEST_PREFIX) \
 	    -DPython_EXECUTABLE=$(NEST_PY) \
 	    -Dwith-mpi=ON \
-	    -Dwith-python=ON \
 	    -Dwith-gsl=ON \
 	    -Dwith-ltdl=ON \
 	    -Dwith-openmp=OFF \

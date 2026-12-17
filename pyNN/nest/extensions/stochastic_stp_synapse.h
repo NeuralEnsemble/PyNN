@@ -13,6 +13,8 @@
 #include "connection.h"
 #include "dictionary.h"
 
+#include "nest_compat.h"
+
 /* BeginUserDocs: synapse, short-term plasticity
 
 Short description
@@ -62,11 +64,11 @@ namespace pynn
 {
 
 template < typename targetidentifierT >
-class stochastic_stp_synapse : public nest::Connection< targetidentifierT >
+class stochastic_stp_synapse : public NestConnection< targetidentifierT >
 {
 public:
   typedef nest::CommonSynapseProperties CommonPropertiesType;
-  typedef nest::Connection< targetidentifierT > ConnectionBase;
+  typedef NestConnection< targetidentifierT > ConnectionBase;
 
   static constexpr nest::ConnectionModelProperties properties = nest::ConnectionModelProperties::HAS_DELAY
     | nest::ConnectionModelProperties::IS_PRIMARY | nest::ConnectionModelProperties::SUPPORTS_HPC
@@ -87,7 +89,6 @@ public:
   // functions are used. Since ConnectionBase depends on the template parameter,
   // they are not automatically found in the base class.
   using ConnectionBase::get_delay_steps;
-  using ConnectionBase::get_delay;
   using ConnectionBase::get_rport;
   using ConnectionBase::get_target;
 
@@ -122,6 +123,18 @@ public:
     }
   };
 
+#ifdef PYNN_NEST_CONNECTION_HAS_DELAY_TYPE
+  void
+  check_connection( nest::Node& s,
+    nest::Node& t,
+    const size_t receptor_type,
+    const nest::synindex syn_id,
+    const CommonPropertiesType& )
+  {
+    ConnTestDummyNode dummy_target;
+    ConnectionBase::check_connection_( dummy_target, s, t, syn_id, receptor_type );
+  }
+#else
   void
   check_connection( nest::Node& s,
     nest::Node& t,
@@ -131,6 +144,7 @@ public:
     ConnTestDummyNode dummy_target;
     ConnectionBase::check_connection_( dummy_target, s, t, receptor_type );
   }
+#endif
 
   void
   set_weight( double w )

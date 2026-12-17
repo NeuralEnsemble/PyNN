@@ -20,6 +20,7 @@ set( MODULE_SOURCES
     simple_stochastic_synapse.h
     stochastic_stp_synapse.h
     stochastic_stp_synapse_impl.h
+    nest_compat.h
     )
 
 # 4) Specify your module version

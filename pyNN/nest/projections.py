@@ -69,6 +69,7 @@ class Projection(common.Projection):
         self.synapse_type._set_tau_minus(self.post.local_node_collection)
         self._sources = set()
         self._connections = None
+        self._connection_generation = None
         # This is used to keep track of common synapse properties
         self._common_synapse_properties = {}
         self._common_synapse_property_names = None
@@ -100,7 +101,8 @@ class Projection(common.Projection):
 
     @property
     def nest_connections(self):
-        if self._connections is None or self._simulator.state.stale_connection_cache:
+        generation = self._simulator.state.connection_generation
+        if self._connections is None or self._connection_generation != generation:
             if len(self._sources) > 0:
                 self._connections = nest.GetConnections(
                     nest.NodeCollection(sorted(self._sources)),
@@ -108,7 +110,7 @@ class Projection(common.Projection):
                     synapse_label=self.nest_synapse_label)
             else:
                 self._connections = []
-            self._simulator.state.stale_connection_cache = False
+            self._connection_generation = generation
         return self._connections
 
     @property
@@ -138,7 +140,7 @@ class Projection(common.Projection):
         nest.Connect(self.pre.node_collection,
                      self.post.node_collection,
                      rule_params, syn_params)
-        self._simulator.state.stale_connection_cache = True
+        self._simulator.state.connection_generation += 1
         self._sources.update(
             nest.GetConnections(synapse_model=self.nest_synapse_model,
                                 synapse_label=self.nest_synapse_label).sources()
@@ -348,7 +350,7 @@ class Projection(common.Projection):
 
         # Reset the caching of the connection list, since this will have to be recalculated
         self._connections = None
-        self._simulator.state.stale_connection_cache = True
+        self._simulator.state.connection_generation += 1
 
     def _set_attributes(self, parameter_space):
         if (
