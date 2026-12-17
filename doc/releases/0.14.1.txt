@@ -2,7 +2,7 @@
 PyNN 0.14.1 release notes
 =========================
 
-December XXth 2026
+December 17th 2026
 
 Welcome to PyNN 0.14.1! This is a bug-fix release, which also adds support for NEST 3.11.
 
