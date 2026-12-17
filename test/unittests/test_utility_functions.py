@@ -43,15 +43,23 @@ class TimerTest(unittest.TestCase):
         timer.reset()
 
     def test_diff(self):
+        # with sleep(), "the suspension time may be longer than requested by an arbitrary
+        # amount because of the scheduling of other activity in the system", so we check
+        # only that the measured times are not shorter than the sleeps (with a small margin
+        # for clock resolution), and not much longer.
+        margin, slack = 0.01, 0.2
         timer = utility.Timer()
         time.sleep(0.1)
-        self.assertAlmostEqual(timer.diff(), 0.1, places=1)
+        diff1 = timer.diff()
+        self.assertGreater(diff1, 0.1 - margin)
+        self.assertLess(diff1, 0.1 + slack)
         time.sleep(0.2)
-        self.assertAlmostEqual(timer.diff(), 0.2, places=1)
-        self.assertAlmostEqual(timer.elapsed_time(), 0.3, places=1)
-        # we only check to 1 decimal place because with sleep():
-        # "the suspension time may be longer than requested by an arbitrary amount"
-        # "because of the scheduling of other activity in the system"
+        diff2 = timer.diff()
+        self.assertGreater(diff2, 0.2 - margin)
+        self.assertLess(diff2, 0.2 + slack)
+        elapsed = timer.elapsed_time()
+        self.assertGreaterEqual(elapsed, diff1 + diff2 - margin)
+        self.assertLess(elapsed, 0.3 + 2 * slack)
 
 
 class ProgressBarTest(unittest.TestCase):
