@@ -75,7 +75,9 @@ class NeuronCurrentSource(StandardCurrentSource):
         if self._is_playable:
             iclamp.delay = 0.0
             iclamp.dur = 1e12
-            iclamp.amp = 0.0
+            has_started = simulator.state.running  # stays True between run() calls, until reset()
+            if not has_started:
+                iclamp.amp = 0.0  # once started, keep the current on until the next element is played
 
             # check exists only for StepCurrentSource (_is_playable = True, _is_computed = False)
             # t_stop should be part of the time sequence to handle repeated runs
