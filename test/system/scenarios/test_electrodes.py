@@ -1,6 +1,6 @@
 
 
-from numpy.testing import assert_array_equal
+from numpy.testing import assert_allclose, assert_array_equal
 import quantities as pq
 import numpy as np
 
@@ -765,6 +765,34 @@ def test_issue759(sim):
 
     assert len(spikes) > 0, "Expected spikes in second run interval; current injection may have failed"
     assert all(t >= 50.0 for t in spikes.magnitude), "Spikes occurred before current injection started"
+
+
+@run_with_simulators("nest", "neuron", "brian2")
+def test_current_sources_with_many_short_runs(sim):
+    """A current source must not depend on how many run() calls the simulation is split into."""
+    sim_dt = 0.1
+    simtime = 100.0
+
+    def membrane_potentials(run_count):
+        sim.setup(timestep=sim_dt, min_delay=sim_dt)
+        sources = (
+            sim.StepCurrentSource(times=[20.0, 60.0], amplitudes=[0.5, 0.2]),
+            sim.ACSource(start=20.0, stop=80.0, amplitude=0.5, offset=0.1, frequency=20.0),
+            sim.NoisyCurrentSource(mean=0.5, stdev=0.0, start=20.0, stop=80.0, dt=1.0),
+        )
+        cells = sim.Population(len(sources), sim.IF_curr_exp(v_thresh=1000.0))
+        for cell, source in zip(cells, sources):
+            cell.inject(source)
+        cells.record("v")
+        for _ in range(run_count):
+            sim.run(simtime / run_count)
+        v = cells.get_data().segments[0].filter(name="v")[0].magnitude
+        sim.end()
+        return v
+
+    single_run = membrane_potentials(1)
+    assert (single_run.max(axis=0) > single_run[0] + 1.0).all()  # every source does something
+    assert_allclose(membrane_potentials(10), single_run, atol=1e-6)
 
 
 if __name__ == '__main__':
